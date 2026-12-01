@@ -15,9 +15,12 @@ void main() {
     expect(tester.widget<NavigationBar>(navigationBar).selectedIndex, 0);
 
     const labels = ['Clock', 'Alarm', 'Timer', 'Settings'];
+    const navigationLabels = ['Clock', 'Alarm', 'Timer', 'clock deco settings'];
     for (final index in [1, 2, 3, 0]) {
       final label = labels[index];
-      await tester.tap(find.widgetWithText(NavigationDestination, label));
+      await tester.tap(
+        find.widgetWithText(NavigationDestination, navigationLabels[index]),
+      );
       await tester.pumpAndSettle();
 
       expect(tester.widget<NavigationBar>(navigationBar).selectedIndex, index);
