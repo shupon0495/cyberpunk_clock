@@ -68,7 +68,10 @@ class _NavigationShell extends StatelessWidget {
         onDestinationSelected: (index) => context.go(_Tab.values[index].path),
         destinations: [
           for (final tab in _Tab.values)
-            NavigationDestination(icon: Icon(tab.icon), label: tab.label),
+            NavigationDestination(
+              icon: Icon(tab.icon),
+              label: tab == _Tab.settings ? 'clock deco settings' : tab.label,
+            ),
         ],
       ),
     );
