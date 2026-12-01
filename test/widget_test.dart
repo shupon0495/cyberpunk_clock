@@ -1,30 +1,31 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:cyberpunk_clock/main.dart';
+// Keep compatibility with the project's minimum Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cyberpunk_clock/main.dart';
-
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  testWidgets('Navigation bar switches between all four tabs', (tester) async {
     await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    final navigationBar = find.byType(NavigationBar);
+    final scaffold = find.byType(Scaffold);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    expect(tester.widget<NavigationBar>(navigationBar).selectedIndex, 0);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    const labels = ['Clock', 'Alarm', 'Timer', 'Settings'];
+    for (final index in [1, 2, 3, 0]) {
+      final label = labels[index];
+      await tester.tap(find.widgetWithText(NavigationDestination, label));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<NavigationBar>(navigationBar).selectedIndex, index);
+      final body = tester.widget<Scaffold>(scaffold).body!;
+      expect(
+        find.descendant(of: find.byWidget(body), matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
   });
 }
