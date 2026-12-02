@@ -1,8 +1,6 @@
 import 'package:cyberpunk_clock/ble_demo_page.dart';
-// Keep compatibility with the project's minimum Flutter SDK.
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   runApp(const MyApp());

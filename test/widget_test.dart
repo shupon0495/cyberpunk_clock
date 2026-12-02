@@ -1,9 +1,7 @@
 import 'package:cyberpunk_clock/main.dart';
-// Keep compatibility with the project's minimum Flutter SDK.
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets('Navigation bar switches between all four tabs', (tester) async {
