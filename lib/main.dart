@@ -9,8 +9,7 @@ void main() {
 
 enum _Tab {
   clock('/', 'Clock', Icons.schedule),
-  alarm('/alarm', 'Alarm', Icons.alarm),
-  timer('/timer', 'Timer', Icons.timer_outlined),
+  deco('/deco', 'Deco', Icons.palette_outlined),
   settings('/settings', 'Settings', Icons.settings_outlined);
 
   new(this.path, this.label, this.icon);

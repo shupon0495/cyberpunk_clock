@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Navigation bar switches between all four tabs', (tester) async {
+  testWidgets('Navigation bar switches between all three tabs', (tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
@@ -14,8 +14,13 @@ void main() {
 
     expect(tester.widget<NavigationBar>(navigationBar).selectedIndex, 0);
 
-    const labels = ['Clock', 'Alarm', 'Timer', 'Settings'];
-    for (final index in [1, 2, 3, 0]) {
+    const labels = ['Clock', 'Deco', 'Settings'];
+    final destinations = tester.widgetList<NavigationDestination>(
+      find.byType(NavigationDestination),
+    );
+    expect(destinations.map((destination) => destination.label), labels);
+
+    for (final index in [1, 2, 0]) {
       final label = labels[index];
       await tester.tap(find.widgetWithText(NavigationDestination, label));
       await tester.pumpAndSettle();
