@@ -1,6 +1,7 @@
 import 'package:cyberpunk_clock/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('Navigation bar switches between all four tabs', (tester) async {
@@ -24,6 +25,85 @@ void main() {
         find.descendant(of: find.byWidget(body), matching: find.text(label)),
         findsOneWidget,
       );
+    }
+  });
+
+  testWidgets('Appearance updates across tabs and survives an app restart', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+
+    Future<void> openSettings() async {
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Settings'));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(MyApp(preferences: preferences));
+    await tester.pumpAndSettle();
+    await openSettings();
+
+    await tester.tap(find.byType(DropdownButtonFormField<ThemeMode>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Accent color'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'invalid');
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a 6-digit hex color.'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '#00BCD4');
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.text('#00BCD4'), findsOneWidget);
+
+    await tester.tap(find.text('System default'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Space Mono').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Alarm'));
+    await tester.pumpAndSettle();
+
+    void expectAppearanceOnCurrentTab() {
+      final theme = Theme.of(tester.element(find.byType(Scaffold)));
+      expect(theme.brightness, Brightness.dark);
+      expect(
+        theme.colorScheme,
+        ColorScheme.fromSeed(
+          seedColor: const Color(0xff00bcd4),
+          brightness: Brightness.dark,
+        ),
+      );
+      expect(theme.textTheme.bodyMedium?.fontFamily, 'Space Mono');
+    }
+
+    expectAppearanceOnCurrentTab();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await preferences.reload();
+
+    await tester.pumpWidget(MyApp(preferences: preferences));
+    await tester.pumpAndSettle();
+    expectAppearanceOnCurrentTab();
+    await openSettings();
+    expect(find.text('#00BCD4'), findsOneWidget);
+    expect(find.text('Space Mono'), findsOneWidget);
+  });
+
+  testWidgets('System theme follows platform brightness', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    final dispatcher = tester.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    for (final brightness in [Brightness.dark, Brightness.light]) {
+      dispatcher.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
+      final theme = Theme.of(tester.element(find.byType(Scaffold)));
+      expect(theme.brightness, brightness);
     }
   });
 }

@@ -14,7 +14,7 @@ enum _Tab {
   final IconData icon;
 }
 
-final appRouter = GoRouter(
+GoRouter createRouter(WidgetBuilder settingsBuilder) => GoRouter(
   routes: [
     ShellRoute(
       builder: (context, state, child) => _NavigationShell(
@@ -27,7 +27,9 @@ final appRouter = GoRouter(
         for (final tab in _Tab.values)
           GoRoute(
             path: tab.path,
-            builder: (context, state) => Center(child: Text(tab.label)),
+            builder: (context, state) => tab == _Tab.settings
+                ? settingsBuilder(context)
+                : Center(child: Text(tab.label)),
           ),
       ],
     ),

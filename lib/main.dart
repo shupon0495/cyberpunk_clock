@@ -1,19 +1,76 @@
 import 'package:cyberpunk_clock/routing/router.dart';
+import 'package:cyberpunk_clock/settings/appearance.dart';
+import 'package:cyberpunk_clock/settings/appearance_page.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
-  runApp(const MyApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final preferences = await SharedPreferences.getInstance();
+  runApp(MyApp(preferences: preferences));
 }
 
-class MyApp extends StatelessWidget {
-  const new({super.key});
+class MyApp extends StatefulWidget {
+  const new({this.preferences, super.key});
+
+  final SharedPreferences? preferences;
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  late final ValueNotifier<Appearance> _appearance = ValueNotifier(
+    Appearance.load(widget.preferences),
+  );
+  late final GoRouter _router = createRouter(
+    (context) => AppearancePage(appearance: _appearance, onChanged: _update),
+  );
+  Future<void> _pendingSave = Future.value();
+
+  Future<void> _update(Appearance appearance) async {
+    _appearance.value = appearance;
+    final preferences = widget.preferences;
+    if (preferences == null) return;
+
+    _pendingSave = _pendingSave.then((_) async {
+      try {
+        if (await appearance.save(preferences)) return;
+      } on Exception catch (error) {
+        debugPrint('Could not save appearance settings: $error');
+      }
+      if (mounted) {
+        _messenger.currentState?.showSnackBar(
+          const SnackBar(content: Text('Could not save appearance settings.')),
+        );
+      }
+    });
+    await _pendingSave;
+  }
+
+  @override
+  void dispose() {
+    _router.dispose();
+    _appearance.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'Cyberpunk Clock',
-      theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.deepPurple)),
-      routerConfig: appRouter,
+    return ValueListenableBuilder(
+      valueListenable: _appearance,
+      builder: (context, appearance, child) {
+        return MaterialApp.router(
+          title: 'Cyberpunk Clock',
+          scaffoldMessengerKey: _messenger,
+          theme: appearance.theme(Brightness.light),
+          darkTheme: appearance.theme(Brightness.dark),
+          themeMode: appearance.mode,
+          routerConfig: _router,
+        );
+      },
     );
   }
 }

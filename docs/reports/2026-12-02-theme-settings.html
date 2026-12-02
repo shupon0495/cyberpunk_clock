@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>外観設定の追加</title>
+<style>
+:root { color-scheme: light dark; }
+body { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.65 system-ui, sans-serif; }
+h2 { margin-top: 2rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid GrayText; padding: .5rem; text-align: left; vertical-align: top; }
+aside, details { border: 1px solid GrayText; padding: .75rem 1rem; margin: 1rem 0; }
+aside p { margin: 0; }
+</style>
+</head>
+<body>
+<h1 id="外観設定の追加">外観設定の追加</h1>
+<h2 id="人間に確認してほしいこと">1. 人間に確認してほしいこと</h2>
+<aside>
+<p>実装完了。判断待ちなし。レビュー時は Settings
+タブでテーマ、アクセント色、フォントを切り替え、画面全体の見え方を確認できます。</p>
+</aside>
+<h2 id="指示に対する達成状況">2. 指示に対する達成状況</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>項目</th>
+<th>実装</th>
+<th>検証</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>作業ブランチ</td>
+<td>完了。取得した
+<code>origin/main</code>（<code>a301ad8</code>）を起点に
+<code>codex/theme-settings</code> を作成。</td>
+<td>ブランチ名と起点を Git で確認。</td>
+</tr>
+<tr class="even">
+<td>テーマ</td>
+<td>完了。端末設定に従う、ライト、ダークを選択できる。</td>
+<td>端末の明暗設定への追従とダークの適用をテストで確認。</td>
+</tr>
+<tr class="odd">
+<td>色</td>
+<td>完了。6桁の16進数でアクセント色を指定できる。</td>
+<td>無効な入力の検出と、有効な色による配色の更新をテストで確認。</td>
+</tr>
+<tr class="even">
+<td>フォント</td>
+<td>完了。システム既定、Orbitron、Space Mono から選択できる。</td>
+<td>フォントの適用をテストで確認。</td>
+</tr>
+<tr class="odd">
+<td>設定の保存</td>
+<td>完了。3項目を端末の設定ストアに保存し、起動時に読み込む。</td>
+<td>アプリを作り直し、全項目の復元をテストで確認。</td>
+</tr>
+</tbody>
+</table>
+<details>
+<summary>
+検証コマンド
+</summary>
+<ul>
+<li><code>dart format --output=none --set-exit-if-changed .</code>
+成功</li>
+<li><code>flutter analyze --no-pub --fatal-infos --fatal-warnings</code>
+指摘なし</li>
+<li><code>flutter test --no-pub</code> 3件成功</li>
+<li><code>flutter build web --no-pub --no-web-resources-cdn</code>
+成功</li>
+<li>Chromium
+の幅390ピクセルの画面で、ダーク、<code>#00BCD4</code>、Orbitron
+を指定し、再読み込み後の復元を確認</li>
+<li>ネイティブアプリの実機操作は未確認</li>
+</ul>
+</details>
+<h2 id="選んだ実装方法と変更箇所">3. 選んだ実装方法と変更箇所</h2>
+<ul>
+<li>既存の Settings
+ルートに操作画面を追加。入力欄でテーマとフォントを選び、ダイアログで色を入力する。
+<a href="../../lib/settings/appearance_page.dart">AppearancePage</a>・<a
+href="../../lib/routing/router.dart">createRouter</a></li>
+<li>アクセント色からライト用とダーク用の Material
+配色を生成し、アプリ全体に適用する。初期値には端末のテーマ設定と従来の紫を採用した。
+<a href="../../lib/settings/appearance.dart">Appearance</a>・<a
+href="../../lib/main.dart">MyApp</a></li>
+<li>設定を1組として SharedPreferences
+に保存する。連続変更時は操作順に書き込み、保存に失敗した場合は画面に表示する。
+<a href="../../lib/main.dart">MyApp</a></li>
+<li>オフラインで使えるよう、選択可能な2書体とライセンスを同梱した。 <a
+href="../../pubspec.yaml">pubspec.yaml</a>・<a
+href="../../assets/fonts/Orbitron-OFL.txt">Orbitron ライセンス</a>・<a
+href="../../assets/fonts/SpaceMono-OFL.txt">Space Mono
+ライセンス</a></li>
+<li>既存のタブ切り替えに加え、外観設定の反映と復元をウィジェットテストで検証する。
+<a href="../../test/widget_test.dart">ウィジェットテスト</a></li>
+</ul>
+<h2 id="うまくいかなかったことと次の手段">4.
+うまくいかなかったことと次の手段</h2>
+<p>Cloud 環境のブラウザーでは Flutter の描画用 CDN
+への接続に失敗した。この環境で Web
+版を確認する場合は、描画用ファイルを同梱する
+<code>--no-web-resources-cdn</code> を指定する。</p>
+</body>
+</html>
