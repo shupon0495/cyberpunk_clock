@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="ja" xml:lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Linux・Windows 向け BLE デモ</title>
+  <style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+
+ul.task-list[class]{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+font-size: inherit;
+width: 0.8em;
+margin: 0 0.8em 0.2em -1.6em;
+vertical-align: middle;
+}
+.display.math{display: block; text-align: center; margin: 0.5rem auto;}
+</style>
+  <style type="text/css">body { font: 16px/1.65 system-ui, sans-serif; max-width: 56rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+aside { background: #eef4fa; padding: .2rem 1rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid #ccd4dc; padding: .4rem .65rem; text-align: left; }
+</style>
+</head>
+<body>
+<h1 id="linuxwindows-向け-ble-デモ">Linux・Windows 向け BLE デモ</h1>
+<h2 id="人間に確認してほしいこと">1. 人間に確認してほしいこと</h2>
+<aside>
+
+Linux・Windows の Settings に Android スマホ向けの BLE 接続デモを追加した。判断待ちなし。次は BLE アダプターを搭載した各 OS の PC と Android スマホで接続を確認する。
+
+</aside>
+<h3 id="実機で接続する">実機で接続する</h3>
+<ol type="1">
+<li>PC の Bluetooth をオンにする。Linux ではシステム D-Bus と BlueZ
+を起動する。Windows でソースからビルドする場合は、Visual Studio の「C++
+によるデスクトップ開発」と Windows SDK を用意する。</li>
+<li>Android スマホの <strong>nRF Connect for Mobile →
+Advertiser</strong> で広告を作り、<strong>Connectable</strong>
+をオンにして開始する。スキャン結果で見分けられるよう、設定できる端末では広告またはスキャン応答に端末名を含める。</li>
+<li>PC で <code>flutter pub get</code>
+後、<code>flutter run -d linux</code> または
+<code>flutter run -d windows</code> で起動する。<strong>Settings → Scan
+for BLE devices</strong> でスキャンし、スマホを選ぶ。画面が
+<code>Connected</code> になれば GATT
+接続が成立している。<strong>Disconnect</strong> で切断する。</li>
+</ol>
+<p><a href="https://github.com/nordicsemi/Android-nRF-Connect/blob/main/documentation/README.md">Android
+側の設定手順</a> · <a href="https://pub.dev/packages/universal_ble/versions/3.4.2">Universal
+BLE の OS 別要件</a></p>
+<h3 id="固定データの書き込みも試す">固定データの書き込みも試す</h3>
+<p>Android の nRF Connect の <strong>GATT Server</strong>
+に次の設定を追加してから接続する。広告にサービス UUID
+を載せる設定は任意。</p>
+<table>
+<thead>
+<tr class="header">
+<th>項目</th>
+<th>設定</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>プライマリサービス UUID</td>
+<td><code>259d5ef0-65d6-40b3-8973-6706abb961de</code></td>
+</tr>
+<tr class="even">
+<td>キャラクタリスティック UUID</td>
+<td><code>259d5ef1-65d6-40b3-8973-6706abb961de</code></td>
+</tr>
+<tr class="odd">
+<td>プロパティと権限</td>
+<td>Write（応答付き）、暗号化を要求しない書き込み権限</td>
+</tr>
+</tbody>
+</table>
+<p>PC 側で <strong>Send PING</strong> を押し、GATT
+の書き込み応答を確認する。Android のログで UTF-8 の
+<code>PING</code>（<code>50 49 4E 47</code>）を確認する。デモ用 GATT
+項目のない機器でも、接続可能な広告を出していれば接続だけを試せる。</p>
+<h2 id="指示に対する達成状況">2. 指示に対する達成状況</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>タスク</th>
+<th>状態</th>
+<th>確認したこと</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Linux のビルド・起動</td>
+<td>完了</td>
+<td>デバッグビルドを起動し、Settings のスキャン操作まで確認した</td>
+</tr>
+<tr class="even">
+<td>Windows 向け実装</td>
+<td>実装完了</td>
+<td>WinRT プラグインの登録と Windows
+設定でのウィジェットテストを確認した。Windows
+でのコンパイルと起動は未確認</td>
+</tr>
+<tr class="odd">
+<td>BLE の自動テスト</td>
+<td>完了</td>
+<td>Linux・Windows 設定の両方で、模擬 Android
+機器を検出し、接続、応答付き書き込み、切断まで通過した。既存のタブ遷移と
+Android の権限拒否テストも通過した</td>
+</tr>
+<tr class="even">
+<td>Android スマホ・XIAO BLE 実機</td>
+<td>未確認</td>
+<td>この環境では Bluetooth
+アダプターと検証用のスマホ・時計を利用できない。無線での検出、接続、送信・受信、切断は未確認</td>
+</tr>
+</tbody>
+</table>
+<h2 id="選んだ実装方法と変更箇所">3. 選んだ実装方法と変更箇所</h2>
+<ul>
+<li><a href="../../lib/ble_demo_page.dart">BleDemoPage</a>
+は、Android・Linux・Windows で Universal BLE
+を使う。ネイティブのスキャン停止を確認してから対象 ID
+に接続する。送信先は従来のデモ UUID を使う。</li>
+<li><a href="../../pubspec.yaml">依存関係</a> を BSD-3-Clause の
+Universal BLE 3.4.2 に切り替えた。Linux は Dart から BlueZ、Windows
+は登録済みの WinRT プラグインを使用する。<a href="https://pub.dev/packages/universal_ble/versions/3.4.2/license">Universal
+BLE ライセンス</a></li>
+<li><a href="../../test/desktop_ble_demo_test.dart">デスクトップ向けテスト</a>
+は、両方のプラットフォーム設定でボタン操作と GATT
+書き込みの内容を確認する。</li>
+</ul>
+<h2 id="うまくいかなかったことと次の手段">4.
+うまくいかなかったことと次の手段</h2>
+<p>Linux ネイティブ版は、一時ディレクトリの CMake・Clang・GTK
+開発パッケージでビルドした。起動時は不足していた GLES
+ランタイムを追加して起動を確認した。Settings のスキャン操作ではシステム
+D-Bus ソケットが存在しないため BlueZ に接続できなかった。Windows
+ビルドには Windows ホストが必要。各 OS の BLE
+対応実機で上記手順を実行すると、無線通信を確認できる。</p>
+</body>
+</html>

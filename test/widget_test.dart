@@ -52,5 +52,5 @@ void main() {
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNotNull,
     );
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 }

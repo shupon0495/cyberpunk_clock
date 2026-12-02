@@ -15,3 +15,14 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
+
+## Desktop BLE demo
+
+Run `flutter pub get`, then `flutter run -d linux` on Linux or
+`flutter run -d windows` on Windows. The desktop computer needs a BLE adapter.
+Linux uses BlueZ over the system D-Bus. Windows uses the system Bluetooth stack.
+
+On a nearby Android phone, use nRF Connect for Mobile to start connectable
+advertising. In Cyberpunk Clock, open **Settings**, scan for BLE devices and
+select the phone. See the [desktop demo instructions](docs/reports/2026-12-02-desktop-ble-demo.md)
+for setup, the optional `PING` write and verification details.
