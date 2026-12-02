@@ -1,0 +1,57 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+enum _Tab {
+  clock('/', 'Clock', Icons.schedule),
+  alarm('/alarm', 'Alarm', Icons.alarm),
+  timer('/timer', 'Timer', Icons.timer_outlined),
+  settings('/settings', 'Settings', Icons.settings_outlined);
+
+  new(this.path, this.label, this.icon);
+
+  final String path;
+  final String label;
+  final IconData icon;
+}
+
+final appRouter = GoRouter(
+  routes: [
+    ShellRoute(
+      builder: (context, state, child) => _NavigationShell(
+        selectedIndex: _Tab.values.indexWhere(
+          (tab) => tab.path == state.fullPath,
+        ),
+        child: child,
+      ),
+      routes: [
+        for (final tab in _Tab.values)
+          GoRoute(
+            path: tab.path,
+            builder: (context, state) => Center(child: Text(tab.label)),
+          ),
+      ],
+    ),
+  ],
+);
+
+class _NavigationShell extends StatelessWidget {
+  const new({required this.selectedIndex, required this.child});
+
+  final int selectedIndex;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(child: child),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: selectedIndex,
+        onDestinationSelected: (index) => context.go(_Tab.values[index].path),
+        destinations: [
+          for (final tab in _Tab.values)
+            NavigationDestination(icon: Icon(tab.icon), label: tab.label),
+        ],
+      ),
+    );
+  }
+}
