@@ -1,6 +1,4 @@
 import 'package:cyberpunk_clock/main.dart';
-// Keep compatibility with the project's minimum Flutter SDK.
-// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
