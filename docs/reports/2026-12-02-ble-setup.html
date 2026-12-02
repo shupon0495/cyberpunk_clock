@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="ja" xml:lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Android 向け BLE 接続デモ</title>
+  <style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+
+ul.task-list[class]{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+font-size: inherit;
+width: 0.8em;
+margin: 0 0.8em 0.2em -1.6em;
+vertical-align: middle;
+}
+.display.math{display: block; text-align: center; margin: 0.5rem auto;}
+</style>
+  <style type="text/css">body { font: 16px/1.65 system-ui, sans-serif; max-width: 54rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+aside { background: #eef4fa; padding: .2rem 1rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid #ccd4dc; padding: .4rem .65rem; text-align: left; }
+</style>
+</head>
+<body>
+<h1 id="android-向け-ble-接続デモ">Android 向け BLE 接続デモ</h1>
+<h2 id="人間に確認してほしいこと">1. 人間に確認してほしいこと</h2>
+<aside>
+
+`codex/ble-setup` で Android 向けの BLE デモを実装した。判断待ちなし。次は Android 実機で **Settings → Scan for BLE devices** を開き、時計への接続と固定データの送信を確認する。
+
+</aside>
+<h3 id="実機の確認手順">実機の確認手順</h3>
+<ol type="1">
+<li><p>接続だけを試す場合は、接続可能な BLE
+広告を出している機器を用意する。Android 端末を接続先にする場合は、BLE
+広告に対応する別の端末で nRF Connect の Advertiser を起動する。XIAO BLE
+の場合は、時計のファームウェアが接続可能な広告を出すようにする。</p></li>
+<li><p>データ送信も試す場合は、接続先の GATT
+サーバーに次の項目を作る。Android の nRF Connect では GATT Server
+で設定する。XIAO BLE ではファームウェアで公開する。</p>
+<table>
+<thead>
+<tr class="header">
+<th>項目</th>
+<th>設定</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>サービス UUID</td>
+<td><code>259d5ef0-65d6-40b3-8973-6706abb961de</code></td>
+</tr>
+<tr class="even">
+<td>キャラクタリスティック UUID</td>
+<td><code>259d5ef1-65d6-40b3-8973-6706abb961de</code></td>
+</tr>
+<tr class="odd">
+<td>プロパティと権限</td>
+<td>Write（応答あり）、書き込み可、暗号化なし</td>
+</tr>
+</tbody>
+</table></li>
+<li><p>Flutter アプリの Settings
+でスキャンを開始し、接続先を選ぶ。デモ用の書き込み先が見つかると
+<strong>Send PING</strong> が有効になる。</p></li>
+<li><p><strong>Send PING</strong> を押し、アプリで GATT
+の書き込み応答を確認する。接続先の nRF Connect
+のログ、または時計のシリアルログで <code>50 49 4E 47</code>（UTF-8 の
+<code>PING</code>）の受信を確認する。</p></li>
+<li><p><strong>Disconnect</strong>
+で切断し、同じ機器を選び直して接続できることを確認する。</p></li>
+</ol>
+<p><a href="https://github.com/nordicsemi/Android-nRF-Connect/blob/main/documentation/README.md">nRF
+Connect の設定手順</a> · <a href="https://wiki.seeedstudio.com/XIAO-BLE-Sense-Bluetooth-Usage/">Seeed
+Studio の BLE サンプル</a></p>
+<h2 id="指示に対する達成状況">2. 指示に対する達成状況</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>タスク</th>
+<th>状態</th>
+<th>到達点</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>BLE ライブラリの導入</td>
+<td>完了</td>
+<td>flutter_reactive_ble 5.6.0 を採用し、依存関係を解決した</td>
+</tr>
+<tr class="even">
+<td>Android 向け BLE デモ</td>
+<td>実装完了</td>
+<td>実行時権限、機器検出、ユーザーが選んだ機器への接続、固定値の書き込み、切断を実装した</td>
+</tr>
+<tr class="odd">
+<td>ウィジェットテスト</td>
+<td>完了</td>
+<td>既存のタブ遷移と権限拒否時の表示・再試行を確認した</td>
+</tr>
+<tr class="even">
+<td>Android ビルドと実機検証</td>
+<td>未確認</td>
+<td>環境に Android SDK と検証用の Android 端末・XIAO BLE がないため、APK
+の生成と実機での検出、接続、送受信、切断は未確認</td>
+</tr>
+</tbody>
+</table>
+<p>静的解析で既存の不要な ignore コメント 2 件を確認した。</p>
+<h2 id="選んだ実装方法と変更箇所">3. 選んだ実装方法と変更箇所</h2>
+<ul>
+<li><a href="../../pubspec.yaml">pubspec.yaml</a> と <a href="../../pubspec.lock">pubspec.lock</a>
+に採用版を記録した。FlutterBluePlus 2.3.16
+は営利利用に商用ライセンスを求めているため、BSD-3-Clause の
+flutter_reactive_ble を採用した。<a href="https://pub.dev/packages/flutter_blue_plus/versions/2.3.16">FlutterBluePlus
+の利用条件</a> · <a href="https://pub.dev/packages/flutter_reactive_ble/versions/5.6.0/license">採用ライブラリのライセンス</a></li>
+<li><a href="../../lib/ble_demo_page.dart">BleDemoPage</a> を既存の <a href="../../lib/main.dart">Settings ルート</a>
+に配置した。スキャンは10秒で停止する。デモ UUID
+を持つキャラクタリスティックに応答付きで固定値を書き込む。GATT
+の応答と受信側アプリの処理はそれぞれ確認する。</li>
+<li><a href="../../android/app/src/main/AndroidManifest.xml">AndroidManifest.xml</a>
+と <a href="../../android/app/src/main/kotlin/com/example/cyberpunk_clock/MainActivity.kt">MainActivity</a>
+で OS バージョンごとの権限を扱う。デモは Android に限定した。</li>
+</ul>
+<h2 id="うまくいかなかったことと次の手段">4.
+うまくいかなかったことと次の手段</h2>
+<p>初回のテストはサンドボックスでループバックソケットを開けず、ネットワークを許可して再実行すると通過した。APK
+のビルドは Android SDK が見つからず開始できなかった。実機検証は Android
+SDK と検証用端末がある環境で行う。</p>
+</body>
+</html>

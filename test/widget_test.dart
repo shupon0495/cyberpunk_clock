@@ -2,6 +2,7 @@ import 'package:cyberpunk_clock/main.dart';
 // Keep compatibility with the project's minimum Flutter SDK.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -27,5 +28,31 @@ void main() {
         findsOneWidget,
       );
     }
+  });
+
+  testWidgets('BLE demo reports denied scan permission', (tester) async {
+    const channel = MethodChannel('cyberpunk_clock/ble_permissions');
+    final setHandler =
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler;
+    setHandler(channel, (call) async {
+      expect(call.method, 'requestScanPermissions');
+      return false;
+    });
+    addTearDown(() => setHandler(channel, null));
+
+    await tester.pumpWidget(const MyApp());
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scan for BLE devices'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Allow Bluetooth scanning in Android app settings.'),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNotNull,
+    );
   });
 }

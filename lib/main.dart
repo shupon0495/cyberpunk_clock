@@ -1,3 +1,4 @@
+import 'package:cyberpunk_clock/ble_demo_page.dart';
 // Keep compatibility with the project's minimum Flutter SDK.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -33,7 +34,9 @@ final _router = GoRouter(
         for (final tab in _Tab.values)
           GoRoute(
             path: tab.path,
-            builder: (context, state) => Center(child: Text(tab.label)),
+            builder: (context, state) => tab == _Tab.settings
+                ? const BleDemoPage()
+                : Center(child: Text(tab.label)),
           ),
       ],
     ),
