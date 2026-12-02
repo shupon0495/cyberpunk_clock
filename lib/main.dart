@@ -9,8 +9,7 @@ void main() {
 
 enum _Tab {
   clock('/', 'Clock', Icons.schedule),
-  alarm('/alarm', 'Alarm', Icons.alarm),
-  timer('/timer', 'Timer', Icons.timer_outlined),
+  deco('/deco', 'Deco', Icons.palette_outlined),
   settings('/settings', 'Settings', Icons.settings_outlined);
 
   new(this.path, this.label, this.icon);
@@ -68,10 +67,7 @@ class _NavigationShell extends StatelessWidget {
         onDestinationSelected: (index) => context.go(_Tab.values[index].path),
         destinations: [
           for (final tab in _Tab.values)
-            NavigationDestination(
-              icon: Icon(tab.icon),
-              label: tab == _Tab.settings ? 'clock deco settings' : tab.label,
-            ),
+            NavigationDestination(icon: Icon(tab.icon), label: tab.label),
         ],
       ),
     );
