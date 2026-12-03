@@ -1,3 +1,4 @@
+import 'package:cyberpunk_clock/clock_bluetooth.dart';
 import 'package:cyberpunk_clock/routing/router.dart';
 import 'package:cyberpunk_clock/settings/appearance.dart';
 import 'package:cyberpunk_clock/settings/appearance_page.dart';
@@ -25,8 +26,10 @@ class _MyAppState extends State<MyApp> {
   late final ValueNotifier<Appearance> _appearance = ValueNotifier(
     Appearance.load(widget.preferences),
   );
+  late final _bluetooth = ClockBluetooth(widget.preferences);
   late final GoRouter _router = createRouter(
     (context) => AppearancePage(appearance: _appearance, onChanged: _update),
+    _bluetooth,
   );
   Future<void> _pendingSave = Future.value();
 
@@ -53,6 +56,7 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     _router.dispose();
+    _bluetooth.dispose();
     _appearance.dispose();
     super.dispose();
   }

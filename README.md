@@ -18,10 +18,13 @@ samples, guidance on mobile development, and a full API reference.
 
 ## Bluetooth connection
 
-On Android, Linux, or Windows, open **Settings → Bluetooth connection**.
-Select **Scan for BLE devices**, then select a device to connect. **Send PING**
-is available when the connected device exposes the demo write characteristic.
-Use **Disconnect** to end the connection.
+On Android, iOS, Linux, or Windows, open **Settings → Bluetooth connection**.
+Select **Scan for BLE devices**, then select your clock. The app checks for the
+clock's GATT service before saving the registration.
+
+On **Home**, use **Connect** to connect to the registered clock, **Send PING**
+to check the GATT write, and **Disconnect** to end the connection. The app
+remembers the registered clock after restart.
 
 See the [BLE connection report](docs/reports/2026-12-03-bluetooth-settings.md)
-for the demo service and characteristic UUIDs.
+for the service and characteristic UUIDs.

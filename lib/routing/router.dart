@@ -1,4 +1,5 @@
-import 'package:cyberpunk_clock/ble_demo_page.dart';
+import 'package:cyberpunk_clock/clock_bluetooth.dart';
+import 'package:cyberpunk_clock/clock_bluetooth_pages.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,7 +17,10 @@ enum _Tab {
 
 const bluetoothSettingsPath = '/settings/bluetooth';
 
-GoRouter createRouter(WidgetBuilder settingsBuilder) => GoRouter(
+GoRouter createRouter(
+  WidgetBuilder settingsBuilder,
+  ClockBluetooth bluetooth,
+) => GoRouter(
   routes: [
     ShellRoute(
       builder: (context, state, child) => _NavigationShell(
@@ -31,14 +35,20 @@ GoRouter createRouter(WidgetBuilder settingsBuilder) => GoRouter(
         for (final tab in _Tab.values)
           GoRoute(
             path: tab.path,
-            builder: (context, state) => tab == _Tab.settings
-                ? settingsBuilder(context)
-                : Center(child: Text(tab.label)),
+            builder: (context, state) => switch (tab) {
+              _Tab.home => ClockHomePage(
+                bluetooth: bluetooth,
+                registrationPath: bluetoothSettingsPath,
+              ),
+              _Tab.settings => settingsBuilder(context),
+              _Tab.deco => Center(child: Text(tab.label)),
+            },
             routes: [
               if (tab == _Tab.settings)
                 GoRoute(
                   path: 'bluetooth',
-                  builder: (context, state) => const BleDemoPage(),
+                  builder: (context, state) =>
+                      ClockRegistrationPage(bluetooth: bluetooth),
                 ),
             ],
           ),

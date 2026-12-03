@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>時計の初回登録と Home からの接続</title>
+<style>
+body { margin: 2rem auto; max-width: 58rem; padding: 0 1rem; font: 1rem/1.65 system-ui, sans-serif; color: #192638; }
+aside { padding: .25rem 1rem; background: #edf2f7; border-left: 4px solid #375e81; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #abb9c6; padding: .5rem; vertical-align: top; text-align: left; }
+a { color: #185486; }
+</style>
+</head>
+<body>
+<h1 id="時計の初回登録と-home-からの接続">時計の初回登録と Home
+からの接続</h1>
+<h2 id="1-人間に確認してほしいこと">1. 人間に確認してほしいこと</h2>
+<aside>
+<p>実装は完了。判断待ちなし。次の工程は、Android と iOS で XIAO BLE
+時計を登録し、アプリの再起動後に Home
+から再接続できるかを確認すること。</p>
+</aside>
+<h2 id="2-指示に対する達成状況">2. 指示に対する達成状況</h2>
+<table>
+<thead>
+<tr class="header">
+<th>目的</th>
+<th>実装</th>
+<th>検証</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Settings で初回登録</td>
+<td>完了。スキャンで選択した時計の GATT
+サービスと書き込み特性を確認し、切断後に識別子と名前を保存する。</td>
+<td>モック BLE でスキャン、Android
+権限拒否、サービス不一致時の保存拒否、登録成功と切断を確認。</td>
+</tr>
+<tr class="even">
+<td>Home で接続・切断</td>
+<td>完了。登録済みの識別子を使い、接続状態とエラーを表示する。</td>
+<td>モック BLE で再起動後の登録の復元、再接続、PING の書き込みと GATT
+応答、手動切断と外部切断を確認。</td>
+</tr>
+<tr class="odd">
+<td>タブ移動中の接続維持</td>
+<td>完了。アプリ全体で接続状態を管理する。</td>
+<td>モック BLE で Home から Deco
+に移動しても接続が維持されることを確認。</td>
+</tr>
+</tbody>
+</table>
+<p>変更ファイルの Dart フォーマット検査、静的解析、および全 7 件の
+Flutter テストが通過した。BLE テストは Android、iOS、Linux、Windows
+の各プラットフォーム設定でモックを使用した。XIAO BLE
+実機での検出、接続、再接続、送受信、切断、および OS
+のボンディング要否は未確認。</p>
+<h2 id="3-選んだ実装方法と変更箇所">3. 選んだ実装方法と変更箇所</h2>
+<ul>
+<li><code>ClockBluetooth</code> が登録データ、スキャン、接続、および
+GATT 書き込みを管理する。時計の識別子と表示名は
+<code>SharedPreferences</code> の一つの項目に保存する。<a
+href="../../lib/clock_bluetooth.dart">clock_bluetooth.dart</a></li>
+<li><code>ClockRegistrationPage</code> は Settings
+で初回登録を行い、<code>ClockHomePage</code> は日常の接続、切断、PING
+の送信を行う。両画面はアプリが所有する同一の <code>ClockBluetooth</code>
+を使う。<a href="../../lib/clock_bluetooth_pages.dart">画面</a> · <a
+href="../../lib/main.dart">アプリ</a> · <a
+href="../../lib/routing/router.dart">ルーター</a></li>
+<li>iOS の Bluetooth 利用目的を追加した。<a
+href="../../ios/Runner/Info.plist">Info.plist</a></li>
+<li>既存の BLE
+ウィジェットテストを登録から再接続までの一連の操作に更新した。<a
+href="../../test/ble_demo_test.dart">ble_demo_test.dart</a></li>
+</ul>
+<h2 id="4-うまくいかなかったことと次の手段">4.
+うまくいかなかったことと次の手段</h2>
+<ul>
+<li>BLE ストリームの購読解除を待つと、モックテストで後続の BLE
+操作が進まなかった。購読解除を開始してから後続処理を進めるように変更し、プラットフォーム別のテストが通過した。</li>
+<li>クラウドの Flutter
+ツールが生成したテスト用バンドルには、<code>material_ui</code>
+が要求するパスに InkSparkle シェーダーがなかった。Flutter
+同梱の同じシェーダーを生成済みバンドルに配置し、<code>flutter test --no-pub --no-test-assets</code>
+で検証した。ローカル SDK
+とロックファイルにも差があるため、テストにはオフラインで解決した依存関係を使用し、検証後に追跡対象のロックファイルを元に戻した。</li>
+</ul>
+</body>
+</html>
