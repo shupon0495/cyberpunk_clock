@@ -1,6 +1,6 @@
 import 'package:cyberpunk_clock/settings/appearance.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _accentPalette = <int, String>{
   0xff673ab7: 'Deep purple',
