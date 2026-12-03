@@ -1,3 +1,4 @@
+import 'package:cyberpunk_clock/ble_demo_page.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,12 +15,16 @@ enum _Tab {
   final IconData icon;
 }
 
+const bluetoothSettingsPath = '/settings/bluetooth';
+
 GoRouter createRouter(WidgetBuilder settingsBuilder) => GoRouter(
   routes: [
     ShellRoute(
       builder: (context, state, child) => _NavigationShell(
         selectedIndex: _Tab.values.indexWhere(
-          (tab) => tab.path == state.fullPath,
+          (tab) =>
+              tab.path == state.fullPath ||
+              (tab == _Tab.settings && state.fullPath == bluetoothSettingsPath),
         ),
         child: child,
       ),
@@ -30,6 +35,13 @@ GoRouter createRouter(WidgetBuilder settingsBuilder) => GoRouter(
             builder: (context, state) => tab == _Tab.settings
                 ? settingsBuilder(context)
                 : Center(child: Text(tab.label)),
+            routes: [
+              if (tab == _Tab.settings)
+                GoRoute(
+                  path: 'bluetooth',
+                  builder: (context, state) => const BleDemoPage(),
+                ),
+            ],
           ),
       ],
     ),
