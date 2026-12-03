@@ -3,9 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum _Tab {
-  clock('/', 'Clock', Icons.schedule),
-  alarm('/alarm', 'Alarm', Icons.alarm),
-  timer('/timer', 'Timer', Icons.timer_outlined),
+  home('/', 'Home', Icons.home_outlined),
+  deco('/deco', 'Deco', Icons.palette_outlined),
   settings('/settings', 'Settings', Icons.settings_outlined);
 
   new(this.path, this.label, this.icon);

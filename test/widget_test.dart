@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('Navigation bar switches between all four tabs', (tester) async {
+  testWidgets('Navigation bar switches between all three tabs', (tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
@@ -13,8 +13,12 @@ void main() {
 
     expect(tester.widget<NavigationBar>(navigationBar).selectedIndex, 0);
 
-    const labels = ['Clock', 'Alarm', 'Timer', 'Settings'];
-    for (final index in [1, 2, 3, 0]) {
+    const labels = ['Home', 'Deco', 'Settings'];
+    expect(
+      tester.widget<NavigationBar>(navigationBar).destinations,
+      hasLength(labels.length),
+    );
+    for (final index in [1, 2, 0]) {
       final label = labels[index];
       await tester.tap(find.widgetWithText(NavigationDestination, label));
       await tester.pumpAndSettle();
@@ -79,7 +83,7 @@ void main() {
     await tester.tap(find.text('Space Mono').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Alarm'));
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Deco'));
     await tester.pumpAndSettle();
 
     void expectAppearanceOnCurrentTab() {
