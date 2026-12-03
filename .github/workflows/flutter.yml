@@ -33,3 +33,22 @@ jobs:
 
       - name: Run tests
         run: flutter test
+
+      - name: Setup Java for Android
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build Android debug APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: flutter build apk --debug --no-pub
+
+      - name: Upload Android debug APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cyberpunk-clock-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
