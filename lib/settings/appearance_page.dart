@@ -2,6 +2,18 @@ import 'package:cyberpunk_clock/settings/appearance.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+const _accentPalette = <int, String>{
+  0xff673ab7: 'Deep purple',
+  0xffe91e63: 'Pink',
+  0xfff44336: 'Red',
+  0xffff9800: 'Orange',
+  0xff4caf50: 'Green',
+  0xff009688: 'Teal',
+  0xff00bcd4: 'Cyan',
+  0xff2196f3: 'Blue',
+  0xff607d8b: 'Blue grey',
+};
+
 class AppearancePage extends StatelessWidget {
   const new({required this.appearance, required this.onChanged, super.key});
 
@@ -52,13 +64,14 @@ class AppearancePage extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.circle, color: settings.color),
                   title: const Text('Accent color'),
-                  subtitle: Text(settings.hexColor),
-                  trailing: const Icon(Icons.edit_outlined),
+                  subtitle: Text(
+                    _accentPalette[settings.color.toARGB32()] ?? 'Custom color',
+                  ),
+                  trailing: const Icon(Icons.palette_outlined),
                   onTap: () async {
                     final color = await showDialog<Color>(
                       context: context,
-                      builder: (context) =>
-                          _ColorDialog(hexColor: settings.hexColor),
+                      builder: (context) => _ColorDialog(color: settings.color),
                     );
                     if (context.mounted && color != null) {
                       onChanged(appearance.value.copyWith(color: color));
@@ -89,44 +102,43 @@ class AppearancePage extends StatelessWidget {
 }
 
 class _ColorDialog extends StatefulWidget {
-  const new({required this.hexColor});
+  const new({required this.color});
 
-  final String hexColor;
+  final Color color;
 
   @override
   State<_ColorDialog> createState() => _ColorDialogState();
 }
 
 class _ColorDialogState extends State<_ColorDialog> {
-  final _form = GlobalKey<FormState>();
-  late String _input = widget.hexColor;
-
-  void _apply() {
-    if (_form.currentState!.validate()) {
-      Navigator.of(context).pop(Appearance.parseColor(_input));
-    }
-  }
+  late final int _initialColor = widget.color.toARGB32();
+  late int _selectedColor = _initialColor;
 
   @override
   Widget build(BuildContext context) {
+    final choices = {
+      if (!_accentPalette.containsKey(_initialColor))
+        _initialColor: 'Custom color',
+      ..._accentPalette,
+    };
+
     return AlertDialog(
       title: const Text('Accent color'),
       scrollable: true,
-      content: Form(
-        key: _form,
-        child: TextFormField(
-          initialValue: widget.hexColor,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Hex color',
-            hintText: '#00BCD4',
-          ),
-          textInputAction: TextInputAction.done,
-          onChanged: (value) => _input = value,
-          onFieldSubmitted: (_) => _apply(),
-          validator: (value) => Appearance.parseColor(value ?? '') == null
-              ? 'Enter a 6-digit hex color.'
-              : null,
+      content: SizedBox(
+        width: 360,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final MapEntry(key: color, value: label) in choices.entries)
+              ChoiceChip(
+                avatar: Icon(Icons.circle, color: Color(color), size: 16),
+                label: Text(label),
+                selected: _selectedColor == color,
+                onSelected: (_) => setState(() => _selectedColor = color),
+              ),
+          ],
         ),
       ),
       actions: [
@@ -134,7 +146,10 @@ class _ColorDialogState extends State<_ColorDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _apply, child: const Text('Apply')),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(Color(_selectedColor)),
+          child: const Text('Apply'),
+        ),
       ],
     );
   }

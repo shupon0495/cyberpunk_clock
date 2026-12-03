@@ -18,8 +18,8 @@ aside p { margin: 0; }
 <h1 id="外観設定の追加">外観設定の追加</h1>
 <h2 id="人間に確認してほしいこと">1. 人間に確認してほしいこと</h2>
 <aside>
-<p>実装完了。判断待ちなし。レビュー時は Settings
-タブでテーマ、アクセント色、フォントを切り替え、画面全体の見え方を確認できます。</p>
+<p>実装完了。判断待ちなし。レビュー時は Settings の Accent color
+を開き、色見本を選んで Apply を押すと配色の変化を確認できます。</p>
 </aside>
 <h2 id="指示に対する達成状況">2. 指示に対する達成状況</h2>
 <table>
@@ -50,8 +50,8 @@ aside p { margin: 0; }
 </tr>
 <tr class="odd">
 <td>色</td>
-<td>完了。6桁の16進数でアクセント色を指定できる。</td>
-<td>無効な入力の検出と、有効な色による配色の更新をテストで確認。</td>
+<td>完了。9色のパレットからアクセント色を選べる。</td>
+<td>選択表示、キャンセル、配色への適用、既存のカスタム色の読み込みと選択した色の復元をテストで確認。</td>
 </tr>
 <tr class="even">
 <td>フォント</td>
@@ -77,17 +77,20 @@ aside p { margin: 0; }
 <li><code>flutter test --no-pub</code> 3件成功</li>
 <li><code>flutter build web --no-pub --no-web-resources-cdn</code>
 成功</li>
-<li>Chromium
-の幅390ピクセルの画面で、ダーク、<code>#00BCD4</code>、Orbitron
-を指定し、再読み込み後の復元を確認</li>
+<li>初回実装では Chromium
+の幅390ピクセルの画面で、ダーク、アクセント色、Orbitron
+の再読み込み後の復元を確認</li>
+<li>2026-12-03 のパレット変更後は Chromium の幅390ピクセルの画面で、Cyan
+の選択、キャンセル、適用と再読み込み後の復元を確認</li>
 <li>ネイティブアプリの実機操作は未確認</li>
 </ul>
 </details>
 <h2 id="選んだ実装方法と変更箇所">3. 選んだ実装方法と変更箇所</h2>
 <ul>
 <li>既存の Settings
-ルートに操作画面を追加。入力欄でテーマとフォントを選び、ダイアログで色を入力する。
-<a href="../../lib/settings/appearance_page.dart">AppearancePage</a>・<a
+ルートに操作画面を追加。テーマとフォントはドロップダウンから、アクセント色は色見本と名前を並べたパレットから選ぶ。以前保存したパレット外の色は
+Custom color として表示する。 <a
+href="../../lib/settings/appearance_page.dart">AppearancePage</a>・<a
 href="../../lib/routing/router.dart">createRouter</a></li>
 <li>アクセント色からライト用とダーク用の Material
 配色を生成し、アプリ全体に適用する。初期値には端末のテーマ設定と従来の紫を採用した。

@@ -31,7 +31,9 @@ void main() {
   testWidgets('Appearance updates across tabs and survives an app restart', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'appearance': 'system,#312A79,system',
+    });
     final preferences = await SharedPreferences.getInstance();
 
     Future<void> openSettings() async {
@@ -48,16 +50,29 @@ void main() {
     await tester.tap(find.text('Dark').last);
     await tester.pumpAndSettle();
 
+    expect(find.text('Custom color'), findsOneWidget);
+    final cyanChoice = find.widgetWithText(ChoiceChip, 'Cyan');
+    final customChoice = find.widgetWithText(ChoiceChip, 'Custom color');
+
     await tester.tap(find.text('Accent color'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), 'invalid');
+    expect(find.byType(TextFormField), findsNothing);
+    expect(tester.widget<ChoiceChip>(customChoice).selected, isTrue);
+    await tester.tap(cyanChoice);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(cyanChoice).selected, isTrue);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Custom color'), findsOneWidget);
+    expect(preferences.getString('appearance'), 'dark,#312A79,system');
+
+    await tester.tap(find.text('Accent color'));
+    await tester.pumpAndSettle();
+    await tester.tap(cyanChoice);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter a 6-digit hex color.'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField), '#00BCD4');
-    await tester.tap(find.text('Apply'));
-    await tester.pumpAndSettle();
-    expect(find.text('#00BCD4'), findsOneWidget);
+    expect(find.text('Cyan'), findsOneWidget);
 
     await tester.tap(find.text('System default'));
     await tester.pumpAndSettle();
@@ -89,7 +104,10 @@ void main() {
     await tester.pumpAndSettle();
     expectAppearanceOnCurrentTab();
     await openSettings();
-    expect(find.text('#00BCD4'), findsOneWidget);
+    expect(find.text('Cyan'), findsOneWidget);
+    await tester.tap(find.text('Accent color'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(cyanChoice).selected, isTrue);
     expect(find.text('Space Mono'), findsOneWidget);
   });
 
