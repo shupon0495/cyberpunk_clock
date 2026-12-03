@@ -1,5 +1,7 @@
+import 'package:cyberpunk_clock/routing/router.dart';
 import 'package:cyberpunk_clock/settings/appearance.dart';
 import 'package:flutter/foundation.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _accentPalette = <int, String>{
@@ -35,7 +37,15 @@ class AppearancePage extends StatelessWidget {
                   'Settings',
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.bluetooth),
+                  title: const Text('Bluetooth connection'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.go(bluetoothSettingsPath),
+                ),
+                const SizedBox(height: 16),
                 DropdownButtonFormField<ThemeMode>(
                   initialValue: settings.mode,
                   decoration: const InputDecoration(

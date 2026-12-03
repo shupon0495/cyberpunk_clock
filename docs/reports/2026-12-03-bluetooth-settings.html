@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings から BLE 接続を開く</title>
+<style>
+:root { color-scheme: light dark; }
+body { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.65 system-ui, sans-serif; }
+h2 { margin-top: 2rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid GrayText; padding: .5rem; text-align: left; vertical-align: top; }
+aside, details { border: 1px solid GrayText; padding: .75rem 1rem; margin: 1rem 0; }
+aside p { margin: 0; }
+</style>
+</head>
+<body>
+<h1 id="settings-から-ble-接続を開く">Settings から BLE 接続を開く</h1>
+<h2 id="人間に確認してほしいこと">1. 人間に確認してほしいこと</h2>
+<aside>
+<p>実装完了。判断待ちなし。対応端末では <strong>Settings → Bluetooth
+connection</strong> を開き、XIAO BLE
+を搭載した時計で機器の検出、接続、PING の受信、切断を確認できる。</p>
+</aside>
+<h2 id="指示に対する達成状況">2. 指示に対する達成状況</h2>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>項目</th>
+<th>状態</th>
+<th>検証</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>BLE 接続設定を表示</td>
+<td>完了。Settings に入口を追加し、戻るボタンで外観設定へ戻れる。</td>
+<td>Android・Linux・Windows を想定したウィジェットテストで確認。</td>
+</tr>
+<tr class="even">
+<td>既存の BLE デモを統合</td>
+<td>完了。機器の検出、接続、応答付きの PING
+送信、切断を利用できる。</td>
+<td>模擬機器で検出、接続、送信データ、書き込み応答、切断を確認。Android
+の権限拒否と再試行も検証。</td>
+</tr>
+<tr class="odd">
+<td>XIAO BLE 実機検証</td>
+<td>未確認。</td>
+<td>検証用の実機と Bluetooth
+アダプターがないため、実機での検出、接続、送受信、切断は未確認。</td>
+</tr>
+</tbody>
+</table>
+<details>
+<summary>
+検証コマンド
+</summary>
+<ul>
+<li>Flutter 3.50.1 で <code>flutter pub get</code> 成功</li>
+<li><code>dart format --output=none --set-exit-if-changed .</code>
+成功</li>
+<li><code>flutter analyze --no-pub --fatal-infos --fatal-warnings</code>
+指摘なし</li>
+<li><code>flutter test --no-pub</code> 6件成功</li>
+</ul>
+</details>
+<h2 id="選んだ実装方法と変更箇所">3. 選んだ実装方法と変更箇所</h2>
+<ul>
+<li>外観設定から Bluetooth connection
+を開く子ルートを追加し、接続画面でも Settings
+タブが選択状態になるようにした。 <a
+href="../../lib/settings/appearance_page.dart">外観設定</a> · <a
+href="../../lib/routing/router.dart">ルーター</a></li>
+<li>旧ブランチの Universal BLE を使った接続デモと Android
+権限処理を再利用した。デモはサービス
+<code>259d5ef0-65d6-40b3-8973-6706abb961de</code>
+のキャラクタリスティック
+<code>259d5ef1-65d6-40b3-8973-6706abb961de</code> に UTF-8 の
+<code>PING</code> を応答付きで書き込む。 <a
+href="../../lib/ble_demo_page.dart">BLE 接続画面</a> · <a
+href="../../android/app/src/main/kotlin/com/example/cyberpunk_clock/MainActivity.kt">Android
+権限処理</a> · <a
+href="https://github.com/shupon0495/cyberpunk_clock/pull/6">旧 PR
+#6</a></li>
+<li>対応する3プラットフォームについて、Settings
+からの遷移と模擬機器での通信をテストした。 <a
+href="../../test/ble_demo_test.dart">BLE テスト</a></li>
+</ul>
+<h2 id="うまくいかなかったことと次の手段">4.
+うまくいかなかったことと次の手段</h2>
+<p>作業環境には検証用の XIAO BLE 実機と Bluetooth
+アダプターがない。実機検証時はデモ用のサービスと書き込み先を公開した時計を使用し、アプリで
+GATT の書き込み応答、時計側で <code>PING</code> の受信を確認する。</p>
+</body>
+</html>
