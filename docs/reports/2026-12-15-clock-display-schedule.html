@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>時計デバイス表示スケジュール設定</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 900px; margin: 0 auto; padding: 2rem 1.25rem; line-height: 1.65; }
+    h1, h2 { line-height: 1.25; }
+    aside { padding: 1rem; border-left: 4px solid #00bfa5; background: color-mix(in srgb, CanvasText 6%, Canvas); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: .65rem; border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); text-align: left; vertical-align: top; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>時計デバイス表示スケジュール設定</h1>
+
+  <h2>人間に確認してほしいこと</h2>
+  <aside>
+    <p><strong>実装状態:</strong> 完了。Clockページを縦スクロールにし、時刻・気温などの表示項目を編集できるようにしました。</p>
+    <p><strong>次のアクション:</strong> 表示データAPIとBLE送信仕様が決まった段階で、仮データとグローバル配列を実データ・送信処理へ接続してください。</p>
+    <p><strong>判断待ちなし。</strong> 表示時間は初期値5秒、最小1秒です。</p>
+  </aside>
+
+  <h2>指示に対する達成状況</h2>
+  <table>
+    <thead><tr><th>タスク</th><th>状態</th><th>到達点・検証</th></tr></thead>
+    <tbody>
+      <tr><td>時刻・バッテリー・接続状態の表示</td><td>完了</td><td>12:34、82%、未接続を仮表示。ペアリング済み・接続中も状態定義に含めました。</td></tr>
+      <tr><td>表示項目の編集</td><td>完了</td><td>時刻／気温を追加ダイアログから選び、末尾に追加。行の秒数は1秒単位で変更でき、上下ボタンで順序を変更できます。</td></tr>
+      <tr><td>最後の項目の保護</td><td>完了</td><td>最後の行は削除できず、1行だけのときは表示時間の操作を無効化してグレー表示します。</td></tr>
+      <tr><td>送信用配列</td><td>完了</td><td>グローバルな2次元配列に<code>[項目名, 秒数]</code>で保持し、追加・削除・秒数変更・並べ替えを即時反映します。</td></tr>
+      <tr><td>検証</td><td>完了</td><td>Widget test 9件成功。変更したDartファイルにProblemsのエラーはありません。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>選んだ実装方法と変更箇所</h2>
+  <ul>
+    <li><a href="../../lib/clock_display_schedule.dart">clock_display_schedule.dart</a>: 表示項目・接続状態の定義、API接続前の時刻・残量・気温・状態の仮値、共有する2次元配列を置きます。</li>
+    <li><a href="../../lib/clock_page.dart">ClockPage</a>: ページ全体をListViewで縦スクロールにし、デバイス概要と設定行を表示します。秒数の増減、項目移動、削除はすべて共有配列を更新します。</li>
+    <li><a href="../../test/clock_page_test.dart">clock_page_test.dart</a>: 仮データ表示、項目追加、秒数変更、最後の行の保護、順序と配列の同期を検証します。</li>
+  </ul>
+
+  <h2>うまくいかなかったことと次の手段</h2>
+  <p>時刻・気温・残量・接続状態は指定どおり仮値です。XIAO BLEへのスケジュール送信や実データAPIとの接続はまだ行っていません。実機でのBLE動作確認も未実施です。送信プロトコルが決まったら、この配列をシリアライズする処理を追加し、XIAO BLEで送受信を確認してください。</p>
+
+  <h2>追記（2026-12-15）：接続ステータスの色分け</h2>
+  <p>未接続はテーマのグレー系色、ペアリング済みはアクセントのブルーグリーン、接続中はアクセント色と調和する緑系色で表示します。</p>
+  <p>変更後のテストは10件成功し、変更ファイルにProblemsのエラーはありません。接続状態は仮値のため、実機確認は未実施です。</p>
+</body>
+</html>
