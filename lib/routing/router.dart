@@ -1,4 +1,5 @@
 import 'package:cyberpunk_clock/ble_demo_page.dart';
+import 'package:cyberpunk_clock/clock_page.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,9 +33,11 @@ GoRouter createRouter(WidgetBuilder settingsBuilder) => GoRouter(
         for (final tab in _Tab.values)
           GoRoute(
             path: tab.path,
-            builder: (context, state) => tab == _Tab.settings
-                ? settingsBuilder(context)
-                : Center(child: Text(tab.label)),
+            builder: (context, state) {
+              if (tab == _Tab.clock) return const ClockPage();
+              if (tab == _Tab.settings) return settingsBuilder(context);
+              return Center(child: Text(tab.label));
+            },
             routes: [
               if (tab == _Tab.settings)
                 GoRoute(

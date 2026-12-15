@@ -21,10 +21,20 @@ void main() {
 
       expect(tester.widget<NavigationBar>(navigationBar).selectedIndex, index);
       final body = tester.widget<Scaffold>(scaffold).body!;
-      expect(
-        find.descendant(of: find.byWidget(body), matching: find.text(label)),
-        findsOneWidget,
-      );
+      if (index == 0) {
+        expect(
+          find.descendant(
+            of: find.byWidget(body),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+          findsOneWidget,
+        );
+      } else {
+        expect(
+          find.descendant(of: find.byWidget(body), matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
     }
   });
 

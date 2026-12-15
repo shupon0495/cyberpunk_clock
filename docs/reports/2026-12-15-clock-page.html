@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clock画面の実装</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 900px; margin: 0 auto; padding: 2rem 1.25rem; line-height: 1.65; }
+    h1, h2 { line-height: 1.25; }
+    aside { padding: 1rem; border-left: 4px solid #6750a4; background: color-mix(in srgb, CanvasText 6%, Canvas); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: .65rem; border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas); text-align: left; vertical-align: top; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>Clock画面の実装</h1>
+
+  <h2>人間に確認してほしいこと</h2>
+  <aside>
+    <p><strong>実装状態:</strong> 完了。Clockタブに時刻と仮のバッテリー残量を表示します。</p>
+    <p><strong>次のアクション:</strong> アプリ上で表示を確認し、必要なら見た目を調整してください。</p>
+    <p><strong>判断待ちなし。</strong></p>
+  </aside>
+
+  <h2>指示に対する達成状況</h2>
+  <table>
+    <thead><tr><th>タスク</th><th>状態</th><th>到達点・検証</th></tr></thead>
+    <tbody>
+      <tr><td>Clock画面の作成</td><td>完了</td><td>中央の円形インジケーターにバッテリー残量82%を反映し、内側に端末のローカル時刻を表示。時刻は分単位で更新します。</td></tr>
+      <tr><td>Clockタブへの接続</td><td>完了</td><td>Clockルートから新しい画面を表示します。</td></tr>
+      <tr><td>テスト</td><td>完了</td><td>追加したWidget testと既存Widget testを実行し、合計4件が成功。変更ファイルにAnalyzerエラーはありません。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>選んだ実装方法と変更箇所</h2>
+  <ul>
+    <li><a href="../../lib/clock_page.dart">ClockPage</a>: <code>CircularProgressIndicator</code>で残量を円形に表示します。バッテリー残量はBLE接続前の仮値として82%に固定し、時刻はローカル時刻から生成します。</li>
+    <li><a href="../../lib/routing/router.dart">createRouter</a>: Clockタブの仮表示を<code>ClockPage</code>に置き換えます。ほかのタブの表示動作は維持します。</li>
+    <li><a href="../../test/clock_page_test.dart">clock_page_test.dart</a>: 時刻形式、仮残量、円形インジケーターを検証します。</li>
+    <li><a href="../../test/widget_test.dart">widget_test.dart</a>: Clockタブ遷移時の既存検証を、新しい画面の表示内容に合わせて更新します。</li>
+  </ul>
+
+  <h2>うまくいかなかったことと次の手段</h2>
+  <p>最初の既存テストはClock画面に以前の仮テキスト「Clock」があることを期待して失敗しました。新しい画面ではそのテキストを表示しないため、円形インジケーターの表示を確認するテストに変更し、再実行で全4件成功しました。</p>
+  <p><code>flutter</code> CLIがPATH上にないため、Windowsアプリを直接起動した見た目確認は未実施です。一方でVS CodeのテストランナーによるWidget testは成功し、Problemsにもエラーはありません。次はアプリ上でレイアウトを確認し、BLE接続時に仮の残量を実データへ置き換えます。</p>
+</body>
+</html>
