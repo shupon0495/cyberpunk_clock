@@ -76,10 +76,7 @@ class _ClockPageState extends State<ClockPage> {
         const SizedBox(height: 24),
         Text('表示設定', style: textTheme.headlineSmall),
         const SizedBox(height: 4),
-        Text(
-          '時計に表示する項目、順番、表示時間を設定します。',
-          style: textTheme.bodyMedium,
-        ),
+        Text('時計に表示する項目、順番、表示時間を設定します。', style: textTheme.bodyMedium),
         const SizedBox(height: 16),
         FilledButton.icon(
           key: const ValueKey('add-display-item'),
@@ -166,10 +163,7 @@ class _DeviceOverview extends StatelessWidget {
                   color: colorScheme.primary,
                 ),
                 Center(
-                  child: Text(
-                    '$batteryPercent%',
-                    style: textTheme.titleLarge,
-                  ),
+                  child: Text('$batteryPercent%', style: textTheme.titleLarge),
                 ),
               ],
             ),
@@ -205,10 +199,8 @@ class _ConnectionStatusBadge extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               status.label,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: statusColor,
-                fontWeight: FontWeight.w600,
-              ),
+              style: Theme.of(context).textTheme.labelLarge
+                  ?.copyWith(color: statusColor, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -249,8 +241,7 @@ class _ScheduleItemCard extends StatelessWidget {
 
   String get _preview => switch (itemName) {
     '時刻' => '表示例: $placeholderDeviceTime',
-    '気温' =>
-      '表示例: ${placeholderTemperatureCelsius.toStringAsFixed(1)} °C',
+    '気温' => '表示例: ${placeholderTemperatureCelsius.toStringAsFixed(1)} °C',
     _ => '',
   };
 
