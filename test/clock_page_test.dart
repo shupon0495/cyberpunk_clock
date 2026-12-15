@@ -44,8 +44,8 @@ void main() {
 
     expect(disconnected, colorScheme.onSurfaceVariant);
     expect(paired, colorScheme.primary);
-    expect(connecting.green, greaterThan(connecting.red));
-    expect(connecting.green, greaterThan(connecting.blue));
+    expect(connecting.g, greaterThan(connecting.r));
+    expect(connecting.g, greaterThan(connecting.b));
     expect(connecting, isNot(paired));
   });
 

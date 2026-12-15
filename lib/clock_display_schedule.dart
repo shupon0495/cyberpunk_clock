@@ -4,7 +4,7 @@ enum ClockDisplayType {
   time('時刻', Icons.schedule),
   temperature('気温', Icons.thermostat);
 
-  const ClockDisplayType(this.label, this.icon);
+  new(this.label, this.icon);
 
   final String label;
   final IconData icon;
@@ -15,7 +15,7 @@ enum DeviceConnectionStatus {
   paired('ペアリング済み', Icons.bluetooth_connected),
   connecting('接続中', Icons.bluetooth_searching);
 
-  const DeviceConnectionStatus(this.label, this.icon);
+  new(this.label, this.icon);
 
   final String label;
   final IconData icon;
@@ -36,7 +36,8 @@ enum DeviceConnectionStatus {
 const placeholderDeviceTime = '12:34';
 const placeholderBatteryPercent = 82;
 const placeholderTemperatureCelsius = 23.5;
-const placeholderConnectionStatus = DeviceConnectionStatus.notConnected;
+const DeviceConnectionStatus placeholderConnectionStatus =
+    DeviceConnectionStatus.notConnected;
 const defaultDisplaySeconds = 5;
 
 /// Mutable BLE payload rows formatted as `[display item name, seconds]`.

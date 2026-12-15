@@ -2,7 +2,7 @@ import 'package:cyberpunk_clock/clock_display_schedule.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ClockPage extends StatefulWidget {
-  const ClockPage({super.key});
+  const new({super.key});
 
   @override
   State<ClockPage> createState() => _ClockPageState();
@@ -68,7 +68,7 @@ class _ClockPageState extends State<ClockPage> {
       key: const ValueKey('clock-page-scroll'),
       padding: const EdgeInsets.all(16),
       children: [
-        _DeviceOverview(
+        const _DeviceOverview(
           time: placeholderDeviceTime,
           batteryPercent: placeholderBatteryPercent,
           connectionStatus: placeholderConnectionStatus,
@@ -110,7 +110,7 @@ class _ClockPageState extends State<ClockPage> {
 }
 
 class _DeviceOverview extends StatelessWidget {
-  const _DeviceOverview({
+  const new({
     required this.time,
     required this.batteryPercent,
     required this.connectionStatus,
@@ -175,7 +175,7 @@ class _DeviceOverview extends StatelessWidget {
 }
 
 class _ConnectionStatusBadge extends StatelessWidget {
-  const _ConnectionStatusBadge({required this.status});
+  const new({required this.status});
 
   final DeviceConnectionStatus status;
 
@@ -210,7 +210,7 @@ class _ConnectionStatusBadge extends StatelessWidget {
 }
 
 class _ScheduleItemCard extends StatelessWidget {
-  const _ScheduleItemCard({
+  const new({
     required this.index,
     required this.itemName,
     required this.displaySeconds,
