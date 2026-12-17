@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# エージェントの出力する変更内容ファイルをコミットから除外
+/docs/reports/*
+/.agents/*
+AGENTS.md
