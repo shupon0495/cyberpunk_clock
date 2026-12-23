@@ -1,27 +1,126 @@
-# cyberpunk_clock
+# KEIKO
 
-A new Flutter project.
+KEIKOは、Bluetooth Low Energy（BLE）を使って時計本体の状態を確認し、設定や接続機器を管理するためのFlutterアプリです。
 
-## Getting Started
+現在は起動処理とルーティングの基盤を実装しています。起動すると、保存済みの外観設定を読み込み、画面中央に「KEIKO」と表示します。
 
-This project is a starting point for a Flutter application.
+## 実装予定の機能
 
-A few resources to get you started if this is your first Flutter project:
+### 機器管理
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+- 周辺のBLE機器の検索、接続、切断
+- 機器の登録、削除、登録名の変更
+- 登録済み機器への再接続
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+### 時計本体の管理
 
-## Bluetooth connection
+- 接続状態とバッテリー残量の確認
+- 時計本体の設定の取得・変更
 
-On Android, Linux, or Windows, open **Settings → Bluetooth connection**.
-Select **Scan for BLE devices**, then select a device to connect. **Send PING**
-is available when the connected device exposes the demo write characteristic.
-Use **Disconnect** to end the connection.
+### アプリ設定
 
-See the [BLE connection report](docs/reports/2026-12-03-bluetooth-settings.md)
-for the demo service and characteristic UUIDs.
+- カラーテーマ、フォント、壁紙の変更
+
+## 使用技術
+
+| 技術 | 用途 |
+| --- | --- |
+| [Flutter](https://flutter.dev/) | アプリケーション開発 |
+| [Dart](https://dart.dev/) | 開発言語 |
+| [Riverpod](https://riverpod.dev/) | 状態管理 |
+| [GoRouter](https://pub.dev/packages/go_router) | 画面遷移・ルーティング |
+| [FlutterReactiveBle](https://pub.dev/packages/flutter_reactive_ble) | BLE通信 |
+| [SharedPreferences](https://pub.dev/packages/shared_preferences) | データの永続化 |
+| [Very Good Analysis](https://pub.dev/packages/very_good_analysis) | 静的解析・Lint |
+
+## 開発環境の構築
+
+[pubspec.yaml](pubspec.yaml) のDart SDK要件（`>=3.13.3 <4.0.0`）を満たすFlutter SDKと、対象プラットフォームの開発環境を用意してください。
+
+### リポジトリの取得
+
+```bash
+git clone https://github.com/shupon0495/cyberpunk_clock.git
+cd cyberpunk_clock
+```
+
+### 開発環境の確認と依存パッケージの取得
+
+```bash
+flutter doctor
+flutter pub get
+```
+
+### アプリの起動
+
+実機を接続するか、エミュレーターまたはシミュレーターを起動してから実行します。
+
+```bash
+flutter run
+```
+
+## アーキテクチャ
+
+責務ごとにディレクトリを分けるLayer First方式を採用します。
+
+### 目標とするディレクトリ構成
+
+```text
+lib/
+├── main.dart
+├── app.dart
+├── router/
+├── layouts/
+├── pages/
+├── widgets/
+├── providers/
+├── repositories/
+├── services/
+└── models/
+```
+
+| ファイル・ディレクトリ | 責務 |
+| --- | --- |
+| `main.dart` | アプリの初期化・起動 |
+| `app.dart` | アプリ全体の設定 |
+| `router/` | 画面遷移・ルート定義 |
+| `layouts/` | 共通画面レイアウト |
+| `pages/` | 画面単位のUI |
+| `widgets/` | 再利用可能なUI部品 |
+| `providers/` | 状態管理・状態変更・派生状態 |
+| `repositories/` | データの保存・取得 |
+| `services/` | BLE通信・外部処理 |
+| `models/` | データ構造の定義 |
+
+### 設計方針
+
+- UI、状態管理、外部通信の責務を分離する。
+- UIはProviderを通じて状態を参照・変更する。
+- 同じ情報を複数の変更可能な状態として保持しない。
+- 他の状態から算出できる情報には派生Providerを使う。
+- 永続化に伴う読み書きやデータ変換はRepositoryに分離する。
+- 各ディレクトリは必要に応じて機能単位で細分化する。
+
+### 想定する依存関係
+
+```mermaid
+flowchart TD
+    UI[Pages / Layouts / Widgets] --> Providers
+    Providers --> Repositories
+    Providers --> Services
+    Repositories --> SharedPreferences
+    Services --> BLE[BLE機器]
+```
+
+## 開発コマンド
+
+| 操作 | コマンド |
+| --- | --- |
+| コードの整形 | `dart format lib test` |
+| 静的解析 | `flutter analyze` |
+| テスト | `flutter test` |
+
+## ドキュメント
+
+- [アプリケーション仕様書](docs/application_architecture.md) — 機能要件、使用技術、状態管理、設計方針
+- [ディレクトリ構成](docs/directory_architecture.md) — ディレクトリ構成と各層の責務
