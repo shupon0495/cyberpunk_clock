@@ -29,7 +29,7 @@ KEIKOは、Bluetooth Low Energy（BLE）を使って時計本体の状態を確�
 | [Dart](https://dart.dev/) | 開発言語 |
 | [Riverpod](https://riverpod.dev/) | 状態管理 |
 | [GoRouter](https://pub.dev/packages/go_router) | 画面遷移・ルーティング |
-| [FlutterReactiveBle](https://pub.dev/packages/flutter_reactive_ble) | BLE通信 |
+| [universal_ble](https://pub.dev/packages/universal_ble) | BLE通信 |
 | [SharedPreferences](https://pub.dev/packages/shared_preferences) | データの永続化 |
 | [Very Good Analysis](https://pub.dev/packages/very_good_analysis) | 静的解析・Lint |
 
@@ -53,10 +53,13 @@ flutter pub get
 
 ### アプリの起動
 
-実機を接続するか、エミュレーターまたはシミュレーターを起動してから実行します。
+実機を接続するか、エミュレーター／シミュレーターを起動してから実行します。開発・BLE動作確認用途として Windows PC 上での直接実行にも対応しています。
 
 ```bash
 flutter run
+
+# Windows PC で実行する場合
+flutter run -d windows
 ```
 
 ## アーキテクチャ
@@ -124,3 +127,4 @@ flowchart TD
 
 - [アプリケーション仕様書](docs/application_architecture.md) — 機能要件、使用技術、状態管理、設計方針
 - [ディレクトリ構成](docs/directory_architecture.md) — ディレクトリ構成と各層の責務
+- [BLE 基盤・Provider 設計](docs/ble_architecture.md) — `universal_ble` 境界変換、BLE モデル・Service・Provider 構成
