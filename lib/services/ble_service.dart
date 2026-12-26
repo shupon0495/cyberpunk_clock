@@ -1,11 +1,14 @@
+import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
+import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
+import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:universal_ble/universal_ble.dart' hide BleConnectionState;
 
 class BleService {
   const new();
 
-  Stream<AvailabilityState> get availabilityStream =>
-      UniversalBle.availabilityStream;
+  Stream<BleAvailabilityState> get availabilityStream =>
+      UniversalBle.availabilityStream.map(_toAvailabilityState);
 
   Stream<BleScannedDevice> get scanStream => UniversalBle.scanStream.map(
     (device) => BleScannedDevice(
@@ -16,27 +19,28 @@ class BleService {
     ),
   );
 
-  Future<void> ensurePermissions() async {
+  Future<void> ensurePermissions() => _guard(() async {
     final granted = await UniversalBle.hasPermissions();
     if (!granted) {
       await UniversalBle.requestPermissions();
     }
-  }
+  });
 
-  Future<AvailabilityState> getAvailabilityState() {
-    return UniversalBle.getBluetoothAvailabilityState();
-  }
+  Future<BleAvailabilityState> getAvailabilityState() => _guard(() async {
+    final state = await UniversalBle.getBluetoothAvailabilityState();
+    return _toAvailabilityState(state);
+  });
 
   Future<void> startScan({
     List<String>? serviceUuids,
     bool skipDuplicates = false,
-  }) async {
+  }) => _guard(() async {
     await ensurePermissions();
 
     final availability = await getAvailabilityState();
-    if (availability != AvailabilityState.poweredOn) {
-      throw UniversalBleException(
-        code: UniversalBleErrorCode.bluetoothNotAvailable,
+    if (availability != BleAvailabilityState.poweredOn) {
+      throw BleException(
+        code: UniversalBleErrorCode.bluetoothNotAvailable.name,
         message: 'Bluetooth is not powered on (${availability.name}).',
       );
     }
@@ -49,22 +53,48 @@ class BleService {
       scanFilter: scanFilter,
       skipDuplicates: skipDuplicates,
     );
+  });
+
+  Future<void> stopScan() => _guard(UniversalBle.stopScan);
+
+  Stream<BleConnectionEvent> connectionChangeStream(String deviceId) {
+    return UniversalBle.connectionChangeStream(deviceId).map(
+      (change) => BleConnectionEvent(
+        deviceId: change.deviceId,
+        isConnected: change.isConnected,
+        errorMessage: change.error ?? change.errorCode?.name,
+        errorCode: change.errorCode?.name,
+      ),
+    );
   }
 
-  Future<void> stopScan() {
-    return UniversalBle.stopScan();
-  }
-
-  Stream<BleConnectionChange> connectionChangeStream(String deviceId) {
-    return UniversalBle.connectionChangeStream(deviceId);
-  }
-
-  Future<void> connect(String deviceId) async {
+  Future<void> connect(String deviceId) => _guard(() async {
     await ensurePermissions();
     await UniversalBle.connect(deviceId);
+  });
+
+  Future<void> disconnect(String deviceId) =>
+      _guard(() => UniversalBle.disconnect(deviceId));
+
+  Future<T> _guard<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on UniversalBleException catch (error, stackTrace) {
+      Error.throwWithStackTrace(
+        BleException(code: error.code.name, message: error.message),
+        stackTrace,
+      );
+    }
   }
 
-  Future<void> disconnect(String deviceId) {
-    return UniversalBle.disconnect(deviceId);
+  BleAvailabilityState _toAvailabilityState(AvailabilityState state) {
+    return switch (state) {
+      AvailabilityState.unknown => BleAvailabilityState.unknown,
+      AvailabilityState.resetting => BleAvailabilityState.resetting,
+      AvailabilityState.unsupported => BleAvailabilityState.unsupported,
+      AvailabilityState.unauthorized => BleAvailabilityState.unauthorized,
+      AvailabilityState.poweredOff => BleAvailabilityState.poweredOff,
+      AvailabilityState.poweredOn => BleAvailabilityState.poweredOn,
+    };
   }
 }
