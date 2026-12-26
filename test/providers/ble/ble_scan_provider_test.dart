@@ -1,11 +1,10 @@
+import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scan_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/ble_scan_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:universal_ble/universal_ble.dart'
-    show UniversalBleErrorCode, UniversalBleException;
 
 import '../../helpers/fake_ble_service.dart';
 
@@ -128,8 +127,8 @@ void main() {
       final sub = container.listen(bleScanProvider, (_, _) {});
       addTearDown(sub.close);
 
-      fakeService.startScanError = UniversalBleException(
-        code: UniversalBleErrorCode.bluetoothNotAvailable,
+      fakeService.startScanError = const BleException(
+        code: 'bluetoothNotAvailable',
         message: 'Bluetooth is off',
       );
 

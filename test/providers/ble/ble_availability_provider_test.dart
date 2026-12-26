@@ -1,8 +1,8 @@
+import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/ble_availability_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:universal_ble/universal_ble.dart' show AvailabilityState;
 
 import '../../helpers/fake_ble_service.dart';
 
@@ -12,7 +12,7 @@ void main() {
 
   setUp(() {
     fakeService = FakeBleService(
-      initialAvailability: AvailabilityState.poweredOff,
+      initialAvailability: BleAvailabilityState.poweredOff,
     );
     container = ProviderContainer(
       overrides: [bleServiceProvider.overrideWithValue(fakeService)],
@@ -29,11 +29,11 @@ void main() {
     addTearDown(subscription.close);
 
     final first = await container.read(bleAvailabilityProvider.future);
-    expect(first, AvailabilityState.poweredOff);
+    expect(first, BleAvailabilityState.poweredOff);
   });
 
   test('reflects subsequent availability stream updates', () async {
-    final emitted = <AvailabilityState>[];
+    final emitted = <BleAvailabilityState>[];
     final subscription = container.listen(bleAvailabilityProvider, (_, next) {
       final value = next.value;
       if (value != null) {
@@ -44,14 +44,14 @@ void main() {
 
     await container.read(bleAvailabilityProvider.future);
     await Future<void>.delayed(Duration.zero);
-    expect(emitted, [AvailabilityState.poweredOff]);
+    expect(emitted, [BleAvailabilityState.poweredOff]);
 
-    fakeService.emitAvailability(AvailabilityState.poweredOn);
+    fakeService.emitAvailability(BleAvailabilityState.poweredOn);
     await Future<void>.delayed(Duration.zero);
 
     expect(emitted, [
-      AvailabilityState.poweredOff,
-      AvailabilityState.poweredOn,
+      BleAvailabilityState.poweredOff,
+      BleAvailabilityState.poweredOn,
     ]);
   });
 }

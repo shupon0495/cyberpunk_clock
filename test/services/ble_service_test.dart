@@ -1,3 +1,6 @@
+import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
+import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
+import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/services/ble_service.dart' as app_ble;
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,7 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
   AvailabilityState availabilityState = AvailabilityState.poweredOn;
   int startScanCallCount = 0;
   ScanFilter? lastScanFilter;
+  UniversalBleException? connectException;
 
   @override
   Future<bool> hasPermissions({bool withAndroidFineLocation = false}) async {
@@ -45,7 +49,11 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
     Duration? connectionTimeout,
     bool autoConnect = false,
     ConnectionPlatformConfig? platformConfig,
-  }) async {}
+  }) async {
+    if (connectException != null) {
+      throw connectException!;
+    }
+  }
 
   @override
   Future<void> disconnect(String deviceId) async {}
@@ -82,23 +90,31 @@ void main() {
     });
 
     test(
-      'startScan throws bluetoothNotAvailable when Bluetooth is off',
+      'getAvailabilityState maps AvailabilityState to BleAvailabilityState',
       () async {
-        fakePlatform.availabilityState = AvailabilityState.poweredOff;
+        fakePlatform.availabilityState = AvailabilityState.unauthorized;
 
-        await expectLater(
-          service.startScan(),
-          throwsA(
-            isA<UniversalBleException>().having(
-              (e) => e.code,
-              'code',
-              UniversalBleErrorCode.bluetoothNotAvailable,
-            ),
-          ),
-        );
-        expect(fakePlatform.startScanCallCount, 0);
+        final state = await service.getAvailabilityState();
+
+        expect(state, BleAvailabilityState.unauthorized);
       },
     );
+
+    test('startScan throws BleException when Bluetooth is off', () async {
+      fakePlatform.availabilityState = AvailabilityState.poweredOff;
+
+      await expectLater(
+        service.startScan(),
+        throwsA(
+          isA<BleException>().having(
+            (e) => e.code,
+            'code',
+            'bluetoothNotAvailable',
+          ),
+        ),
+      );
+      expect(fakePlatform.startScanCallCount, 0);
+    });
 
     test(
       'startScan checks permissions and delegates to UniversalBle',
@@ -135,6 +151,48 @@ void main() {
           name: 'KEIKO',
           rssi: -58,
           services: ['0000180f-0000-1000-8000-00805f9b34fb'],
+        ),
+      );
+    });
+
+    test(
+      'connectionChangeStream maps BleConnectionChange to BleConnectionEvent',
+      () async {
+        final futureEvent = service.connectionChangeStream('AA:BB').first;
+
+        fakePlatform.updateConnection(
+          'AA:BB',
+          false,
+          'Link lost',
+          UniversalBleErrorCode.connectionTimeout,
+        );
+
+        final event = await futureEvent;
+        expect(
+          event,
+          const BleConnectionEvent(
+            deviceId: 'aa:bb',
+            isConnected: false,
+            errorMessage: 'Link lost',
+            errorCode: 'connectionTimeout',
+          ),
+        );
+      },
+    );
+
+    test('wraps UniversalBleException as BleException', () async {
+      fakePlatform.connectException = UniversalBleException(
+        code: UniversalBleErrorCode.connectionFailed,
+        message: 'Failed to connect',
+      );
+
+      await expectLater(
+        service.connect('aa:bb'),
+        throwsA(
+          const BleException(
+            code: 'connectionFailed',
+            message: 'Failed to connect',
+          ),
         ),
       );
     });

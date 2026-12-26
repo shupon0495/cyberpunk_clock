@@ -1,12 +1,12 @@
 import 'dart:async';
 
+import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
 import 'package:cyberpunk_clock/models/ble/ble_connection_state.dart';
+import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/ble_connection_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:universal_ble/universal_ble.dart'
-    show BleConnectionChange, UniversalBleErrorCode, UniversalBleException;
 
 import '../../helpers/fake_ble_service.dart';
 
@@ -80,8 +80,8 @@ void main() {
   test(
     'returns to disconnected with errorMessage when connect fails',
     () async {
-      fakeService.connectError = UniversalBleException(
-        code: UniversalBleErrorCode.connectionFailed,
+      fakeService.connectError = const BleException(
+        code: 'connectionFailed',
         message: 'Connection failed',
       );
 
@@ -127,11 +127,11 @@ void main() {
     await container.read(bleConnectionProvider.notifier).connect('aa:bb');
 
     fakeService.emitConnectionChange(
-      const BleConnectionChange(
+      const BleConnectionEvent(
         deviceId: 'aa:bb',
         isConnected: false,
-        error: 'Link lost',
-        errorCode: UniversalBleErrorCode.connectionTimeout,
+        errorMessage: 'Link lost',
+        errorCode: 'connectionTimeout',
       ),
     );
     await Future<void>.delayed(Duration.zero);

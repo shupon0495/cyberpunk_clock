@@ -1,19 +1,19 @@
 import 'dart:async';
 
+import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
+import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/services/ble_service.dart';
-import 'package:universal_ble/universal_ble.dart'
-    show AvailabilityState, BleConnectionChange;
 
 class FakeBleService implements BleService {
-  new({this.initialAvailability = AvailabilityState.poweredOn});
+  new({this.initialAvailability = BleAvailabilityState.poweredOn});
 
-  AvailabilityState initialAvailability;
+  BleAvailabilityState initialAvailability;
 
   final availabilityController =
-      StreamController<AvailabilityState>.broadcast();
+      StreamController<BleAvailabilityState>.broadcast();
   final scanController = StreamController<BleScannedDevice>.broadcast();
-  final Map<String, StreamController<BleConnectionChange>>
+  final Map<String, StreamController<BleConnectionEvent>>
   _connectionControllers = {};
 
   int startScanCallCount = 0;
@@ -31,7 +31,7 @@ class FakeBleService implements BleService {
   Completer<void>? disconnectCompleter;
 
   @override
-  Stream<AvailabilityState> get availabilityStream =>
+  Stream<BleAvailabilityState> get availabilityStream =>
       availabilityController.stream;
 
   @override
@@ -41,7 +41,7 @@ class FakeBleService implements BleService {
   Future<void> ensurePermissions() async {}
 
   @override
-  Future<AvailabilityState> getAvailabilityState() async {
+  Future<BleAvailabilityState> getAvailabilityState() async {
     return initialAvailability;
   }
 
@@ -67,9 +67,9 @@ class FakeBleService implements BleService {
   }
 
   @override
-  Stream<BleConnectionChange> connectionChangeStream(String deviceId) {
+  Stream<BleConnectionEvent> connectionChangeStream(String deviceId) {
     return _connectionControllers
-        .putIfAbsent(deviceId, StreamController<BleConnectionChange>.broadcast)
+        .putIfAbsent(deviceId, StreamController<BleConnectionEvent>.broadcast)
         .stream;
   }
 
@@ -95,7 +95,7 @@ class FakeBleService implements BleService {
     }
   }
 
-  void emitAvailability(AvailabilityState state) {
+  void emitAvailability(BleAvailabilityState state) {
     availabilityController.add(state);
   }
 
@@ -107,13 +107,13 @@ class FakeBleService implements BleService {
     scanController.addError(error);
   }
 
-  void emitConnectionChange(BleConnectionChange change) {
+  void emitConnectionChange(BleConnectionEvent event) {
     _connectionControllers
         .putIfAbsent(
-          change.deviceId,
-          StreamController<BleConnectionChange>.broadcast,
+          event.deviceId,
+          StreamController<BleConnectionEvent>.broadcast,
         )
-        .add(change);
+        .add(event);
   }
 
   Future<void> dispose() async {
