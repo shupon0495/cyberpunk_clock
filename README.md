@@ -127,3 +127,4 @@ flowchart TD
 
 - [アプリケーション仕様書](docs/application_architecture.md) — 機能要件、使用技術、状態管理、設計方針
 - [ディレクトリ構成](docs/directory_architecture.md) — ディレクトリ構成と各層の責務
+- [BLE 基盤・Provider 設計](docs/ble_architecture.md) — `universal_ble` 境界変換、BLE モデル・Service・Provider 構成
