@@ -27,8 +27,11 @@ class FakeBleService implements BleService {
   Exception? stopScanError;
   Exception? connectError;
   Exception? disconnectError;
+  Completer<void>? startScanCompleter;
   Completer<void>? connectCompleter;
   Completer<void>? disconnectCompleter;
+  final Map<String, Completer<void>> connectCompleters = {};
+  final Map<String, Exception> connectErrors = {};
 
   @override
   Stream<BleAvailabilityState> get availabilityStream =>
@@ -53,6 +56,9 @@ class FakeBleService implements BleService {
     startScanCallCount++;
     lastServiceUuids = serviceUuids;
     lastSkipDuplicates = skipDuplicates;
+    if (startScanCompleter != null) {
+      await startScanCompleter!.future;
+    }
     if (startScanError != null) {
       throw startScanError!;
     }
@@ -76,11 +82,13 @@ class FakeBleService implements BleService {
   @override
   Future<void> connect(String deviceId) async {
     connectedDeviceIds.add(deviceId);
-    if (connectCompleter != null) {
-      await connectCompleter!.future;
+    final completer = connectCompleters[deviceId] ?? connectCompleter;
+    if (completer != null) {
+      await completer.future;
     }
-    if (connectError != null) {
-      throw connectError!;
+    final error = connectErrors[deviceId] ?? connectError;
+    if (error != null) {
+      throw error;
     }
   }
 

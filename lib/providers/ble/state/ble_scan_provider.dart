@@ -11,16 +11,22 @@ part 'ble_scan_provider.g.dart';
 @riverpod
 class BleScan extends _$BleScan {
   StreamSubscription<BleScannedDevice>? _scanSubscription;
+  int _scanOperationId = 0;
+  bool _isStartingScan = false;
+  bool _isNativeScanActive = false;
 
   @override
   BleScanState build() {
     final bleService = ref.read(bleServiceProvider);
     ref.onDispose(() {
-      final wasScanning = _scanSubscription != null;
+      _scanOperationId++;
+      final shouldStopNative = _isNativeScanActive;
+      _isStartingScan = false;
       unawaited(_scanSubscription?.cancel());
       _scanSubscription = null;
-      if (wasScanning) {
-        unawaited(bleService.stopScan());
+      if (shouldStopNative) {
+        _isNativeScanActive = false;
+        unawaited(bleService.stopScan().catchError((Object _) {}));
       }
     });
     return const BleScanState();
@@ -30,7 +36,10 @@ class BleScan extends _$BleScan {
     List<String>? serviceUuids,
     bool skipDuplicates = false,
   }) async {
-    if (_scanSubscription != null) return;
+    if (_scanSubscription != null || _isStartingScan) return;
+
+    final opId = ++_scanOperationId;
+    _isStartingScan = true;
 
     final bleService = ref.read(bleServiceProvider);
 
@@ -43,6 +52,7 @@ class BleScan extends _$BleScan {
     _scanSubscription = bleService.scanStream.listen(
       _onDeviceDiscovered,
       onError: (Object error) {
+        if (_scanOperationId != opId) return;
         unawaited(_scanSubscription?.cancel());
         _scanSubscription = null;
         if (!ref.mounted) return;
@@ -58,31 +68,65 @@ class BleScan extends _$BleScan {
         serviceUuids: serviceUuids,
         skipDuplicates: skipDuplicates,
       );
-      if (!ref.mounted) return;
-      state = state.copyWith(hasScanned: true);
     } on Object catch (error) {
+      if (_scanOperationId != opId) return;
+      _isStartingScan = false;
       await _scanSubscription?.cancel();
+      if (_scanOperationId != opId) return;
       _scanSubscription = null;
       if (!ref.mounted) return;
       state = state.copyWith(
         isScanning: false,
         errorMessage: _formatError(error),
       );
+      return;
     }
+
+    if (!ref.mounted || _scanOperationId != opId) {
+      if (!ref.mounted) {
+        unawaited(bleService.stopScan().catchError((Object _) {}));
+        return;
+      }
+      _isNativeScanActive = true;
+      await _stopNativeScan();
+      return;
+    }
+
+    _isStartingScan = false;
+    _isNativeScanActive = true;
+    state = state.copyWith(hasScanned: true);
   }
 
   Future<void> stopScan() async {
-    final wasScanning = _scanSubscription != null;
+    final shouldCancelStart = _isStartingScan;
+    final shouldStopNative = _isNativeScanActive;
+    final hadSubscription = _scanSubscription != null;
+
+    if (!shouldCancelStart && !shouldStopNative && !hadSubscription) {
+      return;
+    }
+
+    _scanOperationId++;
+    _isStartingScan = false;
     await _scanSubscription?.cancel();
     _scanSubscription = null;
 
-    if (!wasScanning) return;
+    if (!shouldStopNative) {
+      if (!ref.mounted) return;
+      state = state.copyWith(isScanning: false);
+      return;
+    }
 
+    await _stopNativeScan();
+  }
+
+  Future<void> _stopNativeScan() async {
     final bleService = ref.read(bleServiceProvider);
     try {
       await bleService.stopScan();
+      _isNativeScanActive = false;
       if (!ref.mounted) return;
-      state = state.copyWith(isScanning: false);
+      state = state.copyWith(isScanning: false, clearError: true);
     } on Object catch (error) {
       if (!ref.mounted) return;
       state = state.copyWith(

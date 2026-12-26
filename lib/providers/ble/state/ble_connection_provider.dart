@@ -11,10 +11,12 @@ part 'ble_connection_provider.g.dart';
 @Riverpod(keepAlive: true)
 class BleConnection extends _$BleConnection {
   StreamSubscription<BleConnectionEvent>? _connectionSubscription;
+  int _operationId = 0;
 
   @override
   BleConnectionState build() {
     ref.onDispose(() {
+      _operationId++;
       unawaited(_connectionSubscription?.cancel());
       _connectionSubscription = null;
     });
@@ -22,52 +24,67 @@ class BleConnection extends _$BleConnection {
   }
 
   Future<void> connect(String deviceId) async {
-    if (state.deviceId == deviceId &&
+    final normalizedId = _normalizeDeviceId(deviceId);
+    final currentId = state.deviceId;
+    if (currentId != null &&
+        _normalizeDeviceId(currentId) == normalizedId &&
         (state.status == BleConnectionStatus.connected ||
             state.status == BleConnectionStatus.connecting)) {
       return;
     }
 
-    if (state.deviceId != null && state.deviceId != deviceId) {
-      await disconnect();
+    final opId = ++_operationId;
+
+    if (currentId != null && _normalizeDeviceId(currentId) != normalizedId) {
+      final disconnected = await _disconnectCurrent(opId);
+      if (!disconnected || !ref.mounted || _operationId != opId) return;
     }
 
     final bleService = ref.read(bleServiceProvider);
 
     await _connectionSubscription?.cancel();
+    if (!ref.mounted || _operationId != opId) return;
     _connectionSubscription = null;
 
     state = BleConnectionState(
       status: BleConnectionStatus.connecting,
-      deviceId: deviceId,
+      deviceId: normalizedId,
     );
 
-    _connectionSubscription = bleService
-        .connectionChangeStream(deviceId)
-        .listen(_onConnectionChange);
+    _subscribeConnectionChanges(normalizedId, opId);
 
     try {
-      await bleService.connect(deviceId);
-      if (!ref.mounted) return;
+      await bleService.connect(normalizedId);
+      if (!ref.mounted || _operationId != opId) return;
       state = BleConnectionState(
         status: BleConnectionStatus.connected,
-        deviceId: deviceId,
+        deviceId: normalizedId,
       );
     } on Object catch (error) {
+      if (!ref.mounted || _operationId != opId) return;
       await _connectionSubscription?.cancel();
+      if (!ref.mounted || _operationId != opId) return;
       _connectionSubscription = null;
-      if (!ref.mounted) return;
       state = BleConnectionState(errorMessage: _formatError(error));
     }
   }
 
   Future<void> disconnect() async {
-    final targetId = state.deviceId;
-    if (targetId == null) return;
+    if (state.deviceId == null) return;
 
+    final opId = ++_operationId;
+    await _disconnectCurrent(opId);
+  }
+
+  Future<bool> _disconnectCurrent(int opId) async {
+    final targetId = state.deviceId;
+    if (targetId == null) return true;
+
+    final previousStatus = state.status;
     final bleService = ref.read(bleServiceProvider);
 
     await _connectionSubscription?.cancel();
+    if (!ref.mounted || _operationId != opId) return false;
     _connectionSubscription = null;
 
     state = state.copyWith(
@@ -77,26 +94,48 @@ class BleConnection extends _$BleConnection {
 
     try {
       await bleService.disconnect(targetId);
-      if (!ref.mounted) return;
+      if (!ref.mounted || _operationId != opId) return false;
       state = const BleConnectionState();
+      return true;
     } on Object catch (error) {
-      if (!ref.mounted) return;
-      state = BleConnectionState(errorMessage: _formatError(error));
+      if (!ref.mounted || _operationId != opId) return false;
+      final restoredStatus = previousStatus == BleConnectionStatus.connected
+          ? BleConnectionStatus.connected
+          : BleConnectionStatus.disconnected;
+      _subscribeConnectionChanges(targetId, opId);
+      state = BleConnectionState(
+        status: restoredStatus,
+        deviceId: targetId,
+        errorMessage: _formatError(error),
+      );
+      return false;
     }
   }
 
-  void _onConnectionChange(BleConnectionEvent event) {
-    if (!ref.mounted) return;
-    if (state.deviceId != event.deviceId) return;
+  void _subscribeConnectionChanges(String deviceId, int opId) {
+    final bleService = ref.read(bleServiceProvider);
+    _connectionSubscription = bleService
+        .connectionChangeStream(deviceId)
+        .listen((event) => _onConnectionChange(event, opId));
+  }
+
+  void _onConnectionChange(BleConnectionEvent event, int opId) {
+    if (!ref.mounted || _operationId != opId) return;
+    final currentId = state.deviceId;
+    if (currentId == null ||
+        _normalizeDeviceId(currentId) != _normalizeDeviceId(event.deviceId)) {
+      return;
+    }
 
     if (event.isConnected) {
       state = BleConnectionState(
         status: BleConnectionStatus.connected,
-        deviceId: event.deviceId,
+        deviceId: _normalizeDeviceId(event.deviceId),
       );
       return;
     }
 
+    _operationId++;
     unawaited(_connectionSubscription?.cancel());
     _connectionSubscription = null;
 
@@ -104,6 +143,8 @@ class BleConnection extends _$BleConnection {
       errorMessage: event.errorMessage ?? event.errorCode,
     );
   }
+
+  String _normalizeDeviceId(String deviceId) => deviceId.toLowerCase();
 
   String _formatError(Object error) {
     if (error is BleException) {

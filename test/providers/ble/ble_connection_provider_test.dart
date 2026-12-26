@@ -153,4 +153,155 @@ void main() {
     expect(state.status, BleConnectionStatus.connected);
     expect(state.deviceId, 'aa:bb');
   });
+
+  test('ignores connect completion after disconnect superseded it', () async {
+    final completer = Completer<void>();
+    fakeService.connectCompleter = completer;
+    final notifier = container.read(bleConnectionProvider.notifier);
+
+    final connectFuture = notifier.connect('aa:bb');
+    await Future<void>.delayed(Duration.zero);
+
+    await notifier.disconnect();
+    expect(
+      container.read(bleConnectionProvider).status,
+      BleConnectionStatus.disconnected,
+    );
+
+    completer.complete();
+    await connectFuture;
+
+    final state = container.read(bleConnectionProvider);
+    expect(state.status, BleConnectionStatus.disconnected);
+    expect(state.deviceId, isNull);
+  });
+
+  test(
+    'ignores superseded connect completion and error when switching devices',
+    () async {
+      final firstCompleter = Completer<void>();
+      final secondCompleter = Completer<void>();
+      fakeService.connectCompleters['aa:bb'] = firstCompleter;
+      fakeService.connectCompleters['cc:dd'] = secondCompleter;
+      fakeService.connectErrors['aa:bb'] = const BleException(
+        code: 'connectionFailed',
+        message: 'Old connect failed',
+      );
+      final notifier = container.read(bleConnectionProvider.notifier);
+
+      final firstConnect = notifier.connect('aa:bb');
+      await Future<void>.delayed(Duration.zero);
+
+      final secondConnect = notifier.connect('cc:dd');
+      await Future<void>.delayed(Duration.zero);
+      secondCompleter.complete();
+      await secondConnect;
+
+      firstCompleter.complete();
+      await firstConnect;
+
+      final state = container.read(bleConnectionProvider);
+      expect(state.status, BleConnectionStatus.connected);
+      expect(state.deviceId, 'cc:dd');
+      expect(state.errorMessage, isNull);
+
+      // Verify the new device's connection subscription is still active.
+      fakeService.emitConnectionChange(
+        const BleConnectionEvent(
+          deviceId: 'cc:dd',
+          isConnected: false,
+          errorMessage: 'Link lost',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      final afterDisconnect = container.read(bleConnectionProvider);
+      expect(afterDisconnect.status, BleConnectionStatus.disconnected);
+      expect(afterDisconnect.errorMessage, 'Link lost');
+    },
+  );
+
+  test(
+    'preserves target and restores monitoring when disconnect fails',
+    () async {
+      final notifier = container.read(bleConnectionProvider.notifier);
+      await notifier.connect('aa:bb');
+
+      fakeService.disconnectError = const BleException(
+        code: 'failed',
+        message: 'Disconnect failed',
+      );
+      await notifier.disconnect();
+
+      final failedState = container.read(bleConnectionProvider);
+      expect(failedState.status, BleConnectionStatus.connected);
+      expect(failedState.deviceId, 'aa:bb');
+      expect(failedState.errorMessage, 'Disconnect failed');
+
+      // Retrying disconnect should still target the preserved deviceId.
+      fakeService.disconnectError = null;
+      await notifier.disconnect();
+
+      expect(fakeService.disconnectedDeviceIds, ['aa:bb', 'aa:bb']);
+      final disconnectedState = container.read(bleConnectionProvider);
+      expect(disconnectedState.status, BleConnectionStatus.disconnected);
+      expect(disconnectedState.deviceId, isNull);
+    },
+  );
+
+  test(
+    'restores connection event monitoring after disconnect failure',
+    () async {
+      final notifier = container.read(bleConnectionProvider.notifier);
+      await notifier.connect('aa:bb');
+
+      fakeService.disconnectError = const BleException(
+        code: 'failed',
+        message: 'Disconnect failed',
+      );
+      await notifier.disconnect();
+
+      fakeService.emitConnectionChange(
+        const BleConnectionEvent(
+          deviceId: 'aa:bb',
+          isConnected: false,
+          errorMessage: 'Link dropped',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      final state = container.read(bleConnectionProvider);
+      expect(state.status, BleConnectionStatus.disconnected);
+      expect(state.deviceId, isNull);
+      expect(state.errorMessage, 'Link dropped');
+    },
+  );
+
+  test(
+    'normalizes uppercase deviceId so lowercase connection events are handled',
+    () async {
+      final notifier = container.read(bleConnectionProvider.notifier);
+      await notifier.connect('AA:BB');
+
+      expect(container.read(bleConnectionProvider).deviceId, 'aa:bb');
+
+      // Duplicate connect with different casing should be ignored.
+      await notifier.connect('aa:bb');
+      expect(fakeService.connectedDeviceIds, ['aa:bb']);
+
+      fakeService.emitConnectionChange(
+        const BleConnectionEvent(
+          deviceId: 'aa:bb',
+          isConnected: false,
+          errorMessage: 'Link lost',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      final state = container.read(bleConnectionProvider);
+      expect(state.status, BleConnectionStatus.disconnected);
+      expect(state.deviceId, isNull);
+      expect(state.errorMessage, 'Link lost');
+    },
+  );
 }

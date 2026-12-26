@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scan_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
@@ -165,5 +167,94 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(fakeService.stopScanCallCount, 1);
+  });
+
+  test('stops native scan when startScan finishes after disposal', () async {
+    final startCompleter = Completer<void>();
+    fakeService.startScanCompleter = startCompleter;
+
+    final sub = container.listen(bleScanProvider, (_, _) {});
+    final startFuture = container.read(bleScanProvider.notifier).startScan();
+    await Future<void>.delayed(Duration.zero);
+
+    sub.close();
+    container.dispose();
+    expect(fakeService.stopScanCallCount, 0);
+
+    startCompleter.complete();
+    await startFuture;
+    await Future<void>.delayed(Duration.zero);
+
+    expect(fakeService.stopScanCallCount, 1);
+  });
+
+  test('stops native scan when startScan finishes after stopScan', () async {
+    final startCompleter = Completer<void>();
+    fakeService.startScanCompleter = startCompleter;
+
+    final sub = container.listen(bleScanProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    final notifier = container.read(bleScanProvider.notifier);
+    final startFuture = notifier.startScan();
+    await Future<void>.delayed(Duration.zero);
+
+    await notifier.stopScan();
+    expect(container.read(bleScanProvider).isScanning, isFalse);
+
+    startCompleter.complete();
+    await startFuture;
+
+    expect(fakeService.stopScanCallCount, 1);
+    expect(container.read(bleScanProvider).isScanning, isFalse);
+    expect(container.read(bleScanProvider).hasScanned, isFalse);
+  });
+
+  test('allows retrying stopScan after stopScan throws', () async {
+    final sub = container.listen(bleScanProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    final notifier = container.read(bleScanProvider.notifier);
+    await notifier.startScan();
+
+    fakeService.stopScanError = const BleException(
+      code: 'failed',
+      message: 'Stop failed',
+    );
+    await notifier.stopScan();
+
+    final failedState = container.read(bleScanProvider);
+    expect(failedState.isScanning, isFalse);
+    expect(failedState.errorMessage, 'Stop failed');
+    expect(fakeService.stopScanCallCount, 1);
+
+    fakeService.stopScanError = null;
+    await notifier.stopScan();
+
+    final retriedState = container.read(bleScanProvider);
+    expect(retriedState.isScanning, isFalse);
+    expect(retriedState.errorMessage, isNull);
+    expect(fakeService.stopScanCallCount, 2);
+  });
+
+  test('attempts stopScan on dispose if previous stopScan failed', () async {
+    final sub = container.listen(bleScanProvider, (_, _) {});
+
+    final notifier = container.read(bleScanProvider.notifier);
+    await notifier.startScan();
+
+    fakeService.stopScanError = const BleException(
+      code: 'failed',
+      message: 'Stop failed',
+    );
+    await notifier.stopScan();
+    expect(fakeService.stopScanCallCount, 1);
+
+    fakeService.stopScanError = null;
+    sub.close();
+    container.dispose();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(fakeService.stopScanCallCount, 2);
   });
 }
