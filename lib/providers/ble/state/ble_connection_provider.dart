@@ -94,7 +94,14 @@ class BleConnection extends _$BleConnection {
   Future<void> disconnect() async {
     final pendingDisconnect = _pendingDisconnect;
     if (pendingDisconnect != null) {
-      await pendingDisconnect;
+      final opId = ++_operationId;
+      final disconnected = await pendingDisconnect;
+      if (!ref.mounted || _operationId != opId) return;
+      if (disconnected) {
+        state = const BleConnectionState();
+      } else {
+        await _disconnectCurrent(opId);
+      }
       return;
     }
     if (state.deviceId == null) return;
@@ -190,11 +197,10 @@ class BleConnection extends _$BleConnection {
   void _onConnectionError(Object error, int opId) {
     if (!ref.mounted || _operationId != opId) return;
 
-    _operationId++;
     unawaited(_connectionSubscription?.cancel());
     _connectionSubscription = null;
 
-    state = BleConnectionState(errorMessage: _formatError(error));
+    state = state.copyWith(errorMessage: _formatError(error));
   }
 
   String _normalizeDeviceId(String deviceId) => deviceId.toLowerCase();

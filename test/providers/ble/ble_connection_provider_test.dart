@@ -361,21 +361,58 @@ void main() {
     },
   );
 
-  test('records error when connectionChangeStream emits an error', () async {
-    await container.read(bleConnectionProvider.notifier).connect('aa:bb');
+  test(
+    'cancels pending device switch when disconnect is requested mid-switch',
+    () async {
+      final notifier = container.read(bleConnectionProvider.notifier);
+      await notifier.connect('aa:bb');
 
-    fakeService.emitConnectionError(
-      'aa:bb',
-      const BleException(
-        code: 'connectionTimeout',
-        message: 'Connection stream error',
-      ),
-    );
-    await Future<void>.delayed(Duration.zero);
+      final disconnectCompleter = Completer<void>();
+      fakeService.disconnectCompleter = disconnectCompleter;
 
-    final state = container.read(bleConnectionProvider);
-    expect(state.status, BleConnectionStatus.disconnected);
-    expect(state.deviceId, isNull);
-    expect(state.errorMessage, 'Connection stream error');
-  });
+      final switchFuture = notifier.connect('cc:dd');
+      await Future<void>.delayed(Duration.zero);
+
+      final disconnectFuture = notifier.disconnect();
+      await Future<void>.delayed(Duration.zero);
+
+      disconnectCompleter.complete();
+      fakeService.disconnectCompleter = null;
+      await switchFuture;
+      await disconnectFuture;
+
+      expect(fakeService.disconnectedDeviceIds, ['aa:bb']);
+      expect(fakeService.connectedDeviceIds, ['aa:bb']);
+      final state = container.read(bleConnectionProvider);
+      expect(state.status, BleConnectionStatus.disconnected);
+      expect(state.deviceId, isNull);
+    },
+  );
+
+  test(
+    'preserves active target when connectionChangeStream emits an error',
+    () async {
+      final notifier = container.read(bleConnectionProvider.notifier);
+      await notifier.connect('aa:bb');
+
+      fakeService.emitConnectionError(
+        'aa:bb',
+        const BleException(
+          code: 'connectionTimeout',
+          message: 'Connection stream error',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      final state = container.read(bleConnectionProvider);
+      expect(state.status, BleConnectionStatus.connected);
+      expect(state.deviceId, 'aa:bb');
+      expect(state.errorMessage, 'Connection stream error');
+
+      // Target must still be disconnectable after a monitoring error.
+      await notifier.disconnect();
+      expect(fakeService.disconnectedDeviceIds, ['aa:bb']);
+      expect(container.read(bleConnectionProvider), const BleConnectionState());
+    },
+  );
 }
