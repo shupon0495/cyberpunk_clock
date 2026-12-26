@@ -6,5 +6,5 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = await SharedPreferences.getInstance();
-  runApp(ProviderScope(child: KeikoApp(preferences: preferences)));
+  runApp(ProviderScope(child: App(preferences: preferences)));
 }
