@@ -8,17 +8,11 @@ import 'package:go_router/go_router.dart';
 final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     routes: [
-      GoRoute(
-        path: '/',
-        redirect: (_, _) => '/device',
-      ),
+      GoRoute(path: '/', redirect: (_, _) => '/device'),
       ShellRoute(
         builder: (context, state, child) => AppShell(child: child),
         routes: [
-          GoRoute(
-            path: '/home',
-            builder: (context, state) => const HomePage(),
-          ),
+          GoRoute(path: '/home', builder: (context, state) => const HomePage()),
           GoRoute(
             path: '/device',
             builder: (context, state) => const DevicesPage(),
