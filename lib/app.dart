@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class KeikoApp extends ConsumerWidget {
+class App extends ConsumerWidget {
   const new({required this.preferences, super.key});
 
   final SharedPreferences preferences;
@@ -14,6 +14,7 @@ class KeikoApp extends ConsumerWidget {
     final appearance = Appearance.load(preferences);
     return MaterialApp.router(
       title: 'KEIKO',
+      debugShowCheckedModeBanner: false,
       theme: appearance.theme(Brightness.light),
       darkTheme: appearance.theme(Brightness.dark),
       themeMode: appearance.mode,
