@@ -329,4 +329,53 @@ void main() {
       expect(state.errorMessage, 'Link lost');
     },
   );
+
+  test(
+    'waits for in-flight disconnect before reconnecting to the same device',
+    () async {
+      final notifier = container.read(bleConnectionProvider.notifier);
+      await notifier.connect('aa:bb');
+
+      final disconnectCompleter = Completer<void>();
+      fakeService.disconnectCompleter = disconnectCompleter;
+
+      final disconnectFuture = notifier.disconnect();
+      await Future<void>.delayed(Duration.zero);
+
+      final reconnectFuture = notifier.connect('aa:bb');
+      await Future<void>.delayed(Duration.zero);
+
+      // Reconnect must wait until the in-flight disconnect finishes.
+      expect(fakeService.connectedDeviceIds, ['aa:bb']);
+
+      disconnectCompleter.complete();
+      fakeService.disconnectCompleter = null;
+      await disconnectFuture;
+      await reconnectFuture;
+
+      expect(fakeService.disconnectedDeviceIds, ['aa:bb']);
+      expect(fakeService.connectedDeviceIds, ['aa:bb', 'aa:bb']);
+      final state = container.read(bleConnectionProvider);
+      expect(state.status, BleConnectionStatus.connected);
+      expect(state.deviceId, 'aa:bb');
+    },
+  );
+
+  test('records error when connectionChangeStream emits an error', () async {
+    await container.read(bleConnectionProvider.notifier).connect('aa:bb');
+
+    fakeService.emitConnectionError(
+      'aa:bb',
+      const BleException(
+        code: 'connectionTimeout',
+        message: 'Connection stream error',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    final state = container.read(bleConnectionProvider);
+    expect(state.status, BleConnectionStatus.disconnected);
+    expect(state.deviceId, isNull);
+    expect(state.errorMessage, 'Connection stream error');
+  });
 }

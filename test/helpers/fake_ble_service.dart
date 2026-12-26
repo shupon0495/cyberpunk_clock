@@ -131,6 +131,12 @@ class FakeBleService implements BleService {
         .add(event);
   }
 
+  void emitConnectionError(String deviceId, Object error) {
+    _connectionControllers
+        .putIfAbsent(deviceId, StreamController<BleConnectionEvent>.broadcast)
+        .addError(error);
+  }
+
   Future<void> dispose() async {
     await availabilityController.close();
     await scanController.close();
