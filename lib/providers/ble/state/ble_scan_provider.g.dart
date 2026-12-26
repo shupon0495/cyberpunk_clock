@@ -40,7 +40,7 @@ final class BleScanProvider extends $NotifierProvider<BleScan, BleScanState> {
   }
 }
 
-String _$bleScanHash() => r'5ea876fe2fdaba6aaaca6d9a4bcdd299bc11569f';
+String _$bleScanHash() => r'03652bbfb8b5a5ea551925a6d4ad23d2aaee7d84';
 
 abstract class _$BleScan extends $Notifier<BleScanState> {
   BleScanState build();

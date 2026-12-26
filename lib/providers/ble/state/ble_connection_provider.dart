@@ -1,16 +1,16 @@
 import 'dart:async';
 
+import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
 import 'package:cyberpunk_clock/models/ble/ble_connection_state.dart';
+import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:universal_ble/universal_ble.dart'
-    show BleConnectionChange, UniversalBleException;
 
 part 'ble_connection_provider.g.dart';
 
 @Riverpod(keepAlive: true)
 class BleConnection extends _$BleConnection {
-  StreamSubscription<BleConnectionChange>? _connectionSubscription;
+  StreamSubscription<BleConnectionEvent>? _connectionSubscription;
 
   @override
   BleConnectionState build() {
@@ -85,14 +85,14 @@ class BleConnection extends _$BleConnection {
     }
   }
 
-  void _onConnectionChange(BleConnectionChange change) {
+  void _onConnectionChange(BleConnectionEvent event) {
     if (!ref.mounted) return;
-    if (state.deviceId != change.deviceId) return;
+    if (state.deviceId != event.deviceId) return;
 
-    if (change.isConnected) {
+    if (event.isConnected) {
       state = BleConnectionState(
         status: BleConnectionStatus.connected,
-        deviceId: change.deviceId,
+        deviceId: event.deviceId,
       );
       return;
     }
@@ -101,13 +101,13 @@ class BleConnection extends _$BleConnection {
     _connectionSubscription = null;
 
     state = BleConnectionState(
-      errorMessage: change.error ?? change.errorCode?.name,
+      errorMessage: event.errorMessage ?? event.errorCode,
     );
   }
 
   String _formatError(Object error) {
-    if (error is UniversalBleException) {
-      return error.message.isNotEmpty ? error.message : error.code.name;
+    if (error is BleException) {
+      return error.displayMessage;
     }
     return error.toString();
   }

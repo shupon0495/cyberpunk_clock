@@ -15,13 +15,13 @@ final bleAvailabilityProvider = BleAvailabilityProvider._();
 final class BleAvailabilityProvider
     extends
         $FunctionalProvider<
-          AsyncValue<AvailabilityState>,
-          AvailabilityState,
-          Stream<AvailabilityState>
+          AsyncValue<BleAvailabilityState>,
+          BleAvailabilityState,
+          Stream<BleAvailabilityState>
         >
     with
-        $FutureModifier<AvailabilityState>,
-        $StreamProvider<AvailabilityState> {
+        $FutureModifier<BleAvailabilityState>,
+        $StreamProvider<BleAvailabilityState> {
   BleAvailabilityProvider._()
     : super(
         from: null,
@@ -38,14 +38,14 @@ final class BleAvailabilityProvider
 
   @$internal
   @override
-  $StreamProviderElement<AvailabilityState> $createElement(
+  $StreamProviderElement<BleAvailabilityState> $createElement(
     $ProviderPointer pointer,
   ) => $StreamProviderElement(pointer);
 
   @override
-  Stream<AvailabilityState> create(Ref ref) {
+  Stream<BleAvailabilityState> create(Ref ref) {
     return bleAvailability(ref);
   }
 }
 
-String _$bleAvailabilityHash() => r'122ddfbb6c0aaeef555a92853f36170791ec7d8a';
+String _$bleAvailabilityHash() => r'a863318068b31c635d6c619b6960a93eacc06484';

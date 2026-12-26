@@ -41,7 +41,7 @@ final class BleConnectionProvider
   }
 }
 
-String _$bleConnectionHash() => r'94109fbb09274c9bbc210d1651e34e18fd9ef758';
+String _$bleConnectionHash() => r'f2f49e10d1e082f0143980e5a0712f59930a1c05';
 
 abstract class _$BleConnection extends $Notifier<BleConnectionState> {
   BleConnectionState build();

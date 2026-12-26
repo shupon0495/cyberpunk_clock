@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scan_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:universal_ble/universal_ble.dart' show UniversalBleException;
 
 part 'ble_scan_provider.g.dart';
 
@@ -117,8 +117,8 @@ class BleScan extends _$BleScan {
   }
 
   String _formatError(Object error) {
-    if (error is UniversalBleException) {
-      return error.message.isNotEmpty ? error.message : error.code.name;
+    if (error is BleException) {
+      return error.displayMessage;
     }
     return error.toString();
   }
