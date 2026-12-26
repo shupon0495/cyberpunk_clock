@@ -174,7 +174,32 @@ void main() {
     final state = container.read(bleConnectionProvider);
     expect(state.status, BleConnectionStatus.disconnected);
     expect(state.deviceId, isNull);
+    // Late-established native connection should be disconnected for cleanup.
+    expect(fakeService.disconnectedDeviceIds, ['aa:bb', 'aa:bb']);
   });
+
+  test(
+    'disconnects superseded native connection when switching devices',
+    () async {
+      final firstCompleter = Completer<void>();
+      fakeService.connectCompleters['aa:bb'] = firstCompleter;
+      final notifier = container.read(bleConnectionProvider.notifier);
+
+      final firstConnect = notifier.connect('aa:bb');
+      await Future<void>.delayed(Duration.zero);
+
+      await notifier.connect('cc:dd');
+      expect(container.read(bleConnectionProvider).deviceId, 'cc:dd');
+
+      firstCompleter.complete();
+      await firstConnect;
+
+      final state = container.read(bleConnectionProvider);
+      expect(state.status, BleConnectionStatus.connected);
+      expect(state.deviceId, 'cc:dd');
+      expect(fakeService.disconnectedDeviceIds, ['aa:bb', 'aa:bb']);
+    },
+  );
 
   test(
     'ignores superseded connect completion and error when switching devices',

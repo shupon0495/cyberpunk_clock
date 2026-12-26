@@ -55,7 +55,18 @@ class BleConnection extends _$BleConnection {
 
     try {
       await bleService.connect(normalizedId);
-      if (!ref.mounted || _operationId != opId) return;
+      if (!ref.mounted || _operationId != opId) {
+        final shouldDisconnect =
+            !ref.mounted ||
+            state.deviceId == null ||
+            _normalizeDeviceId(state.deviceId!) != normalizedId;
+        if (shouldDisconnect) {
+          try {
+            await bleService.disconnect(normalizedId);
+          } on Object catch (_) {}
+        }
+        return;
+      }
       state = BleConnectionState(
         status: BleConnectionStatus.connected,
         deviceId: normalizedId,

@@ -29,6 +29,7 @@ class FakeBleService implements BleService {
   Exception? disconnectError;
   Completer<void>? startScanCompleter;
   final List<Completer<void>> startScanCompleters = [];
+  Completer<void>? stopScanCompleter;
   Completer<void>? connectCompleter;
   Completer<void>? disconnectCompleter;
   final Map<String, Completer<void>> connectCompleters = {};
@@ -70,6 +71,9 @@ class FakeBleService implements BleService {
   @override
   Future<void> stopScan() async {
     stopScanCallCount++;
+    if (stopScanCompleter != null) {
+      await stopScanCompleter!.future;
+    }
     if (stopScanError != null) {
       throw stopScanError!;
     }

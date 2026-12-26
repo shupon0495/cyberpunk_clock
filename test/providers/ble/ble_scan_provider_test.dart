@@ -301,4 +301,80 @@ void main() {
       expect(container.read(bleScanProvider).devices, hasLength(1));
     },
   );
+
+  test('serializes startScan after an in-flight stopScan completes', () async {
+    final sub = container.listen(bleScanProvider, (_, _) {});
+
+    final notifier = container.read(bleScanProvider.notifier);
+    await notifier.startScan();
+
+    final stopCompleter = Completer<void>();
+    fakeService.stopScanCompleter = stopCompleter;
+
+    final stopFuture = notifier.stopScan();
+    await Future<void>.delayed(Duration.zero);
+
+    // Start a new scan while native stopScan is still in-flight.
+    final restartFuture = notifier.startScan();
+    await Future<void>.delayed(Duration.zero);
+    expect(fakeService.startScanCallCount, 1);
+
+    stopCompleter.complete();
+    fakeService.stopScanCompleter = null;
+    await stopFuture;
+    await restartFuture;
+
+    expect(fakeService.startScanCallCount, 2);
+    expect(fakeService.stopScanCallCount, 1);
+    final state = container.read(bleScanProvider);
+    expect(state.isScanning, isTrue);
+    expect(state.hasScanned, isTrue);
+
+    // Disposing must still stop the restarted native scan.
+    sub.close();
+    container.dispose();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(fakeService.stopScanCallCount, 2);
+  });
+
+  test(
+    'does not stop recreated provider scan when disposed start finishes',
+    () async {
+      final firstStartCompleter = Completer<void>();
+      fakeService.startScanCompleters.add(firstStartCompleter);
+
+      final sub1 = container.listen(bleScanProvider, (_, _) {});
+      final firstStart = container.read(bleScanProvider.notifier).startScan();
+      await Future<void>.delayed(Duration.zero);
+
+      // Dispose the first BleScan instance while its startScan is pending.
+      sub1.close();
+      await Future<void>.delayed(Duration.zero);
+
+      // Revisit the screen: a new BleScan instance starts scanning.
+      final sub2 = container.listen(bleScanProvider, (_, _) {});
+      addTearDown(sub2.close);
+      final secondStart = container.read(bleScanProvider.notifier).startScan();
+      await Future<void>.delayed(Duration.zero);
+
+      // Complete the disposed instance's startScan.
+      firstStartCompleter.complete();
+      await firstStart;
+      await secondStart;
+
+      expect(fakeService.startScanCallCount, 2);
+      expect(fakeService.stopScanCallCount, 1);
+      final state = container.read(bleScanProvider);
+      expect(state.isScanning, isTrue);
+      expect(state.hasScanned, isTrue);
+
+      fakeService.emitScanDevice(
+        const BleScannedDevice(deviceId: 'aa:bb', name: 'KEIKO-1'),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(container.read(bleScanProvider).devices, hasLength(1));
+    },
+  );
 }
