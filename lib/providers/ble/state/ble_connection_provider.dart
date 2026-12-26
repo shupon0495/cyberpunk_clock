@@ -197,9 +197,6 @@ class BleConnection extends _$BleConnection {
   void _onConnectionError(Object error, int opId) {
     if (!ref.mounted || _operationId != opId) return;
 
-    unawaited(_connectionSubscription?.cancel());
-    _connectionSubscription = null;
-
     state = state.copyWith(errorMessage: _formatError(error));
   }
 

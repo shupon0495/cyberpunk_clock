@@ -164,7 +164,12 @@ class BleScan extends _$BleScan {
 
     final bleService = ref.read(bleServiceProvider);
     await coordinator.enqueue(() async {
-      if (!coordinator.isNativeScanActive) return;
+      if (!coordinator.isNativeScanActive) {
+        if (ref.mounted && coordinator.latestGeneration == stopGen) {
+          state = state.copyWith(isScanning: false, clearError: true);
+        }
+        return;
+      }
       try {
         await bleService.stopScan();
         coordinator.isNativeScanActive = false;

@@ -377,4 +377,33 @@ void main() {
       expect(container.read(bleScanProvider).devices, hasLength(1));
     },
   );
+
+  test(
+    'reconciles isScanning to false when stopScan is called twice concurrently',
+    () async {
+      final sub = container.listen(bleScanProvider, (_, _) {});
+      addTearDown(sub.close);
+
+      final notifier = container.read(bleScanProvider.notifier);
+      await notifier.startScan();
+
+      final stopCompleter = Completer<void>();
+      fakeService.stopScanCompleter = stopCompleter;
+
+      final firstStop = notifier.stopScan();
+      await Future<void>.delayed(Duration.zero);
+      final secondStop = notifier.stopScan();
+      await Future<void>.delayed(Duration.zero);
+
+      stopCompleter.complete();
+      fakeService.stopScanCompleter = null;
+      await firstStop;
+      await secondStop;
+
+      expect(fakeService.stopScanCallCount, 1);
+      final state = container.read(bleScanProvider);
+      expect(state.isScanning, isFalse);
+      expect(state.errorMessage, isNull);
+    },
+  );
 }

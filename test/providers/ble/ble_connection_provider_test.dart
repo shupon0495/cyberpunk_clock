@@ -415,4 +415,36 @@ void main() {
       expect(container.read(bleConnectionProvider), const BleConnectionState());
     },
   );
+
+  test('keeps monitoring connection events after a stream error', () async {
+    await container.read(bleConnectionProvider.notifier).connect('aa:bb');
+
+    fakeService.emitConnectionError(
+      'aa:bb',
+      const BleException(
+        code: 'connectionTimeout',
+        message: 'Transient stream error',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      container.read(bleConnectionProvider).errorMessage,
+      'Transient stream error',
+    );
+
+    fakeService.emitConnectionChange(
+      const BleConnectionEvent(
+        deviceId: 'aa:bb',
+        isConnected: false,
+        errorMessage: 'Link dropped',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    final disconnectedState = container.read(bleConnectionProvider);
+    expect(disconnectedState.status, BleConnectionStatus.disconnected);
+    expect(disconnectedState.deviceId, isNull);
+    expect(disconnectedState.errorMessage, 'Link dropped');
+  });
 }
