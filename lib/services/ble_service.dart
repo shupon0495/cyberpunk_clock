@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
 import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
@@ -8,14 +10,16 @@ class BleService {
   const new();
 
   Stream<BleAvailabilityState> get availabilityStream =>
-      UniversalBle.availabilityStream.map(_toAvailabilityState);
+      _guardStream(UniversalBle.availabilityStream.map(_toAvailabilityState));
 
-  Stream<BleScannedDevice> get scanStream => UniversalBle.scanStream.map(
-    (device) => BleScannedDevice(
-      deviceId: device.deviceId,
-      name: device.name,
-      rssi: device.rssi,
-      services: List<String>.unmodifiable(device.services),
+  Stream<BleScannedDevice> get scanStream => _guardStream(
+    UniversalBle.scanStream.map(
+      (device) => BleScannedDevice(
+        deviceId: device.deviceId,
+        name: device.name,
+        rssi: device.rssi,
+        services: List<String>.unmodifiable(device.services),
+      ),
     ),
   );
 
@@ -58,12 +62,14 @@ class BleService {
   Future<void> stopScan() => _guard(UniversalBle.stopScan);
 
   Stream<BleConnectionEvent> connectionChangeStream(String deviceId) {
-    return UniversalBle.connectionChangeStream(deviceId).map(
-      (change) => BleConnectionEvent(
-        deviceId: change.deviceId,
-        isConnected: change.isConnected,
-        errorMessage: change.error ?? change.errorCode?.name,
-        errorCode: change.errorCode?.name,
+    return _guardStream(
+      UniversalBle.connectionChangeStream(deviceId).map(
+        (change) => BleConnectionEvent(
+          deviceId: change.deviceId,
+          isConnected: change.isConnected,
+          errorMessage: change.error ?? change.errorCode?.name,
+          errorCode: change.errorCode?.name,
+        ),
       ),
     );
   }
@@ -85,6 +91,24 @@ class BleService {
         stackTrace,
       );
     }
+  }
+
+  Stream<T> _guardStream<T>(Stream<T> stream) {
+    return stream.transform(
+      StreamTransformer<T, T>.fromHandlers(
+        handleData: (data, sink) => sink.add(data),
+        handleError: (error, stackTrace, sink) {
+          if (error is UniversalBleException) {
+            sink.addError(
+              BleException(code: error.code.name, message: error.message),
+              stackTrace,
+            );
+            return;
+          }
+          sink.addError(error, stackTrace);
+        },
+      ),
+    );
   }
 
   BleAvailabilityState _toAvailabilityState(AvailabilityState state) {
