@@ -28,6 +28,7 @@ class FakeBleService implements BleService {
   Exception? connectError;
   Exception? disconnectError;
   Completer<void>? startScanCompleter;
+  final List<Completer<void>> startScanCompleters = [];
   Completer<void>? connectCompleter;
   Completer<void>? disconnectCompleter;
   final Map<String, Completer<void>> connectCompleters = {};
@@ -56,7 +57,9 @@ class FakeBleService implements BleService {
     startScanCallCount++;
     lastServiceUuids = serviceUuids;
     lastSkipDuplicates = skipDuplicates;
-    if (startScanCompleter != null) {
+    if (startScanCompleters.isNotEmpty) {
+      await startScanCompleters.removeAt(0).future;
+    } else if (startScanCompleter != null) {
       await startScanCompleter!.future;
     }
     if (startScanError != null) {

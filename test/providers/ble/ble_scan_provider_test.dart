@@ -257,4 +257,48 @@ void main() {
 
     expect(fakeService.stopScanCallCount, 2);
   });
+
+  test(
+    'does not let superseded startScan cleanup stop a restarted scan',
+    () async {
+      final firstStartCompleter = Completer<void>();
+      fakeService.startScanCompleters.add(firstStartCompleter);
+
+      final sub = container.listen(bleScanProvider, (_, _) {});
+      addTearDown(sub.close);
+
+      final notifier = container.read(bleScanProvider.notifier);
+      final firstStart = notifier.startScan();
+      await Future<void>.delayed(Duration.zero);
+
+      await notifier.stopScan();
+      expect(container.read(bleScanProvider).isScanning, isFalse);
+
+      // Restart scan while the first startScan is still pending.
+      final secondStart = notifier.startScan();
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(bleScanProvider).isScanning, isTrue);
+
+      // Finish the superseded first startScan.
+      firstStartCompleter.complete();
+      await firstStart;
+      await secondStart;
+
+      // The first startScan should have been cleaned up once before the second
+      // scan started, leaving the second scan active.
+      expect(fakeService.startScanCallCount, 2);
+      expect(fakeService.stopScanCallCount, 1);
+      final state = container.read(bleScanProvider);
+      expect(state.isScanning, isTrue);
+      expect(state.hasScanned, isTrue);
+      expect(state.errorMessage, isNull);
+
+      fakeService.emitScanDevice(
+        const BleScannedDevice(deviceId: 'aa:bb', name: 'KEIKO-1'),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(container.read(bleScanProvider).devices, hasLength(1));
+    },
+  );
 }
