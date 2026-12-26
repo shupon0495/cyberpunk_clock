@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
 import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
@@ -13,6 +15,20 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
   int startScanCallCount = 0;
   ScanFilter? lastScanFilter;
   UniversalBleException? connectException;
+  Stream<AvailabilityState>? availabilityStreamOverride;
+  Stream<BleDevice>? scanStreamOverride;
+  Stream<BleConnectionChange>? connectionChangeStreamOverride;
+
+  @override
+  Stream<AvailabilityState> get availabilityStream =>
+      availabilityStreamOverride ?? super.availabilityStream;
+
+  @override
+  Stream<BleDevice> get scanStream => scanStreamOverride ?? super.scanStream;
+
+  @override
+  Stream<BleConnectionChange> connectionChangeStream(String deviceId) =>
+      connectionChangeStreamOverride ?? super.connectionChangeStream(deviceId);
 
   @override
   Future<bool> hasPermissions({bool withAndroidFineLocation = false}) async {
@@ -196,5 +212,93 @@ void main() {
         ),
       );
     });
+
+    test(
+      'availabilityStream maps AvailabilityState and wraps stream errors',
+      () async {
+        final controller = StreamController<AvailabilityState>();
+        addTearDown(controller.close);
+        fakePlatform.availabilityStreamOverride = controller.stream;
+
+        final expectation = expectLater(
+          service.availabilityStream,
+          emitsInOrder([
+            BleAvailabilityState.poweredOff,
+            BleAvailabilityState.poweredOn,
+            emitsError(
+              const BleException(
+                code: 'bluetoothNotAvailable',
+                message: 'Adapter error',
+              ),
+            ),
+          ]),
+        );
+
+        controller
+          ..add(AvailabilityState.poweredOff)
+          ..add(AvailabilityState.poweredOn)
+          ..addError(
+            UniversalBleException(
+              code: UniversalBleErrorCode.bluetoothNotAvailable,
+              message: 'Adapter error',
+            ),
+          );
+
+        await expectation;
+      },
+    );
+
+    test(
+      'scanStream wraps UniversalBleException errors as BleException',
+      () async {
+        final controller = StreamController<BleDevice>();
+        addTearDown(controller.close);
+        fakePlatform.scanStreamOverride = controller.stream;
+
+        final expectation = expectLater(
+          service.scanStream,
+          emitsError(
+            const BleException(code: 'failed', message: 'Scan stream error'),
+          ),
+        );
+
+        controller.addError(
+          UniversalBleException(
+            code: UniversalBleErrorCode.failed,
+            message: 'Scan stream error',
+          ),
+        );
+
+        await expectation;
+      },
+    );
+
+    test(
+      'connectionChangeStream wraps UniversalBleException as BleException',
+      () async {
+        final controller = StreamController<BleConnectionChange>();
+        addTearDown(controller.close);
+        fakePlatform.connectionChangeStreamOverride = controller.stream;
+
+        final expectation = expectLater(
+          service.connectionChangeStream('AA:BB'),
+          emitsError(
+            const BleException(
+              code: 'connectionTimeout',
+              message: 'Connection stream error',
+            ),
+          ),
+        );
+
+        controller.addError(
+          UniversalBleException(
+            code: UniversalBleErrorCode.connectionTimeout,
+            message: 'Connection stream error',
+          ),
+        );
+
+        await expectation;
+      },
+    );
   });
 }

@@ -8,7 +8,7 @@ void main() {
     multiLine: true,
   );
   final bleServiceImportPattern = RegExp(
-    r'''^\s*(import|export)\s+['"]package:cyberpunk_clock/services/ble_service\.dart['"]''',
+    r'''^\s*(import|export)\s+['"](?:[^'"]*/)?ble_service\.dart['"]''',
     multiLine: true,
   );
   final bleServiceInstantiationPattern = RegExp(r'\bBleService\s*\(');
