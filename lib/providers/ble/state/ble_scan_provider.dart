@@ -16,9 +16,10 @@ class BleScan extends _$BleScan {
   BleScanState build() {
     final bleService = ref.read(bleServiceProvider);
     ref.onDispose(() {
+      final wasScanning = _scanSubscription != null;
       unawaited(_scanSubscription?.cancel());
       _scanSubscription = null;
-      if (state.isScanning) {
+      if (wasScanning) {
         unawaited(bleService.stopScan());
       }
     });
@@ -29,12 +30,9 @@ class BleScan extends _$BleScan {
     List<String>? serviceUuids,
     bool skipDuplicates = false,
   }) async {
-    if (state.isScanning) return;
+    if (_scanSubscription != null) return;
 
     final bleService = ref.read(bleServiceProvider);
-
-    await _scanSubscription?.cancel();
-    _scanSubscription = null;
 
     state = state.copyWith(
       devices: const [],
@@ -45,6 +43,8 @@ class BleScan extends _$BleScan {
     _scanSubscription = bleService.scanStream.listen(
       _onDeviceDiscovered,
       onError: (Object error) {
+        unawaited(_scanSubscription?.cancel());
+        _scanSubscription = null;
         if (!ref.mounted) return;
         state = state.copyWith(
           isScanning: false,
@@ -72,10 +72,11 @@ class BleScan extends _$BleScan {
   }
 
   Future<void> stopScan() async {
+    final wasScanning = _scanSubscription != null;
     await _scanSubscription?.cancel();
     _scanSubscription = null;
 
-    if (!state.isScanning) return;
+    if (!wasScanning) return;
 
     final bleService = ref.read(bleServiceProvider);
     try {
