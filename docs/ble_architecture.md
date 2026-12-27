@@ -56,8 +56,9 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 - `BleAvailabilityState`: `unknown` / `resetting` / `unsupported` / `unauthorized` / `poweredOff` / `poweredOn`
 - `BlePhase`: `idle` / `startingScan` / `scanning` / `stoppingScan` / `connecting` / `connected` / `disconnecting` / `recoveryRequired`
 - `BleTimeouts`（初期仮値・実機評価前）:
-  - `startScan`: 5s
-  - `stopScan`: 5s
+  - `startScan`: 5s（`startScan` API 応答待ちタイムアウト）
+  - `stopScan`: 5s（`stopScan` API 応答待ちタイムアウト）
+  - `scanDuration`: 30s（`BlePhase.scanning` 継続時間の自動停止上限）
   - `connect`: 10s
   - `disconnect`: 5s
   - `statusCheck`: 3s
@@ -147,6 +148,11 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
   - **タイムアウト**（元処理が未完了）では、その瞬間のスナップショットで定常状態（`idle` / `scanning` / `connected`）へ戻さず、**必ず `recoveryRequired` に留めて後続の通常操作をブロックする**。
   - 保留中の元 `Future` が遅れて完了（settle）すると、共通ハンドラが自動起動して不要な副作用を 1 回だけ後始末（遅れた `startScan` なら `stopScan`、遅れた `connect` なら `disconnect`）し、実機状態を再確認して整合できたら **`state.error`（タイムアウト理由）を保持したまま自動で定常状態へ復帰する**（後始末・確認に失敗した場合やタイムアウトした場合は `recoveryRequired` を維持）。
   - `recover()` は `recoveryRequired` からのみ受理し（`_isRecovering` で二重起動防止）、未完了の `_inFlightOp` があれば `timeouts.statusCheck` の有限時間だけ待機する。期限内に完了しなければ `recoveryRequired` を維持し、完了すれば同じ共通整合処理で二重後始末なしに `clearError: true` で復帰する。自動リトライループは持たない。
+- **スキャン継続時間の自動停止タイマー（`_scanDurationTimer`）**:
+  - `BlePhase.scanning` に遷移・復帰する経路（`startScan()` 成功、手動 `stopScan()` 失敗復帰、`connect()` 事前失敗復帰、`recover()` 復帰）で、`BleTimeouts.scanDuration`（初期仮値 30s）のタイマーを現在の `opId` と紐づけて開始する。
+  - タイマー発火時は `_canContinue(opId) && state.phase == BlePhase.scanning` を満たす場合のみ内部の `_stopScan(isAutoStop: true)` を 1 回実行し、既存の単一状態機械・単一 `_inFlightOp` に合流する（自動停止成功時は `BlePhase.idle`、`error: null`）。
+  - 自動停止由来の `stopScan()` が失敗またはタイムアウト後の遅延失敗で `BlePhase.scanning` に復帰した場合は、無限自動リトライループを防ぐためタイマーを再始動しない。
+  - 状態更新ヘルパー `_setState()` が `phase != BlePhase.scanning` への遷移時に自動でタイマーをキャンセルし、`ref.onDispose()` でも確実にキャンセルする（`scanning` 中のデバイス追加や拒否・noOp 操作ではキャンセルしない）。
 - **外部イベント・`_operationId` による競合防止**:
   - ユーザー遷移表を通さない外部イベント専用ハンドラ（`scanStream` エラー時の停止＋確認、`connectionChangeStream` エラー時の監視継続、OS 切断時の `idle` 遷移）を持つ。
   - `_operationId` と `_canContinue(opId)` により、古い非同期処理や破棄後のコールバックが新しい状態を上書きしない。
@@ -181,6 +187,7 @@ dart run build_runner build --delete-conflicting-outputs
 ## 6. 次 Issue 以降へ送る事項
 
 - UI 実装・画面連携（`devices_page.dart` の接続、ボタン無効化 UI、権限設定誘導、手動復旧 UI、画面離脱時のスキャン停止フック）
+- スキャン自動停止時の UI 通知（SnackBar 等で「タイムアウトで自動停止した」ことを手動停止と区別して表示したい場合、`BleControllerState` に `lastScanStopReason` のような停止理由フィールドや通知種別を追加する。なお、正常な最大スキャン時間到達とネイティブ API のタイムアウト障害が混ざらないよう、`BleErrorCode` の拡張または `lastScanStopReason` の追加を検討）
 - 接続中の Bluetooth OFF 連動（`availabilityStream` の常時購読と状態機械の自動同期）
 - 権限取得中の画面離脱・アプリバックグラウンド遷移
 - 登録済みデバイスの永続化・再接続フロー
