@@ -2,19 +2,48 @@ import 'dart:async';
 
 import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
+import 'package:cyberpunk_clock/models/ble/ble_error_code.dart';
 import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
+import 'package:cyberpunk_clock/models/ble/ble_native_connection_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/services/ble_service.dart' as app_ble;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_ble/universal_ble.dart';
 
 class _FakeUniversalBlePlatform extends UniversalBlePlatform {
   bool permissionsGranted = true;
+  int hasPermissionsCallCount = 0;
   int requestPermissionsCallCount = 0;
+  Object? requestPermissionsError;
+
   AvailabilityState availabilityState = AvailabilityState.poweredOn;
+  int getAvailabilityCallCount = 0;
+  Completer<void>? availabilityCompleter;
+
+  bool scanningState = false;
+  Completer<void>? isScanningCompleter;
+
+  BleConnectionState connectionState = BleConnectionState.disconnected;
+  Completer<void>? getConnectionStateCompleter;
+
   int startScanCallCount = 0;
   ScanFilter? lastScanFilter;
-  UniversalBleException? connectException;
+  Completer<void>? startScanCompleter;
+  Object? startScanError;
+
+  int stopScanCallCount = 0;
+  Completer<void>? stopScanCompleter;
+  Object? stopScanError;
+
+  int connectCallCount = 0;
+  Object? connectException;
+  Completer<void>? connectCompleter;
+  bool emitConnectedOnConnect = true;
+
+  int disconnectCallCount = 0;
+  Completer<void>? disconnectCompleter;
+
   Stream<AvailabilityState>? availabilityStreamOverride;
   Stream<BleDevice>? scanStreamOverride;
   Stream<BleConnectionChange>? connectionChangeStreamOverride;
@@ -32,6 +61,7 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
 
   @override
   Future<bool> hasPermissions({bool withAndroidFineLocation = false}) async {
+    hasPermissionsCallCount++;
     return permissionsGranted;
   }
 
@@ -40,11 +70,35 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
     bool withAndroidFineLocation = false,
   }) async {
     requestPermissionsCallCount++;
+    final error = requestPermissionsError;
+    if (error != null) {
+      _throwObject(error);
+    }
   }
 
   @override
   Future<AvailabilityState> getBluetoothAvailabilityState() async {
+    getAvailabilityCallCount++;
+    if (availabilityCompleter != null) {
+      await availabilityCompleter!.future;
+    }
     return availabilityState;
+  }
+
+  @override
+  Future<bool> isScanning() async {
+    if (isScanningCompleter != null) {
+      await isScanningCompleter!.future;
+    }
+    return scanningState;
+  }
+
+  @override
+  Future<BleConnectionState> getConnectionState(String deviceId) async {
+    if (getConnectionStateCompleter != null) {
+      await getConnectionStateCompleter!.future;
+    }
+    return connectionState;
   }
 
   @override
@@ -54,10 +108,26 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
   }) async {
     startScanCallCount++;
     lastScanFilter = scanFilter;
+    if (startScanCompleter != null) {
+      await startScanCompleter!.future;
+    }
+    final error = startScanError;
+    if (error != null) {
+      _throwObject(error);
+    }
   }
 
   @override
-  Future<void> stopScan() async {}
+  Future<void> stopScan() async {
+    stopScanCallCount++;
+    if (stopScanCompleter != null) {
+      await stopScanCompleter!.future;
+    }
+    final error = stopScanError;
+    if (error != null) {
+      _throwObject(error);
+    }
+  }
 
   @override
   Future<void> connect(
@@ -66,16 +136,36 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
     bool autoConnect = false,
     ConnectionPlatformConfig? platformConfig,
   }) async {
-    if (connectException != null) {
-      throw connectException!;
+    connectCallCount++;
+    if (connectCompleter != null) {
+      await connectCompleter!.future;
+    }
+    final error = connectException;
+    if (error != null) {
+      _throwObject(error);
+    }
+    if (emitConnectedOnConnect) {
+      updateConnection(deviceId, true);
     }
   }
 
   @override
-  Future<void> disconnect(String deviceId) async {}
+  Future<void> disconnect(String deviceId) async {
+    disconnectCallCount++;
+    if (disconnectCompleter != null) {
+      await disconnectCompleter!.future;
+    }
+    updateConnection(deviceId, false);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  Never _throwObject(Object error) {
+    if (error is Exception) throw error;
+    if (error is Error) throw error;
+    throw Exception(error.toString());
+  }
 }
 
 void main() {
@@ -106,6 +196,28 @@ void main() {
     });
 
     test(
+      'ensurePermissions converts PlatformException to permissionDenied',
+      () async {
+        fakePlatform
+          ..permissionsGranted = false
+          ..requestPermissionsError = PlatformException(
+            code: 'bluetooth_unauthorized',
+            message: 'Permission denied',
+          );
+
+        await expectLater(
+          service.ensurePermissions(),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.permissionDenied,
+              message: 'Permission denied',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
       'getAvailabilityState maps AvailabilityState to BleAvailabilityState',
       () async {
         fakePlatform.availabilityState = AvailabilityState.unauthorized;
@@ -116,36 +228,180 @@ void main() {
       },
     );
 
-    test('startScan throws BleException when Bluetooth is off', () async {
-      fakePlatform.availabilityState = AvailabilityState.poweredOff;
+    test(
+      'getAvailabilityState converts TimeoutException to operationTimeout',
+      () async {
+        final completer = Completer<void>();
+        addTearDown(completer.complete);
+        fakePlatform.availabilityCompleter = completer;
+
+        await expectLater(
+          service.getAvailabilityState(
+            timeout: const Duration(milliseconds: 20),
+          ),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+      },
+    );
+
+    test('isScanning delegates and applies timeout', () async {
+      fakePlatform.scanningState = true;
+      expect(await service.isScanning(), isTrue);
+
+      final completer = Completer<void>();
+      addTearDown(completer.complete);
+      fakePlatform.isScanningCompleter = completer;
 
       await expectLater(
-        service.startScan(),
+        service.isScanning(timeout: const Duration(milliseconds: 20)),
         throwsA(
           isA<BleException>().having(
             (e) => e.code,
             'code',
-            'bluetoothNotAvailable',
+            BleErrorCode.operationTimeout,
           ),
         ),
       );
-      expect(fakePlatform.startScanCallCount, 0);
+    });
+
+    test('getConnectionState maps all native states', () async {
+      final mapping = {
+        BleConnectionState.connected: BleNativeConnectionState.connected,
+        BleConnectionState.disconnected: BleNativeConnectionState.disconnected,
+        BleConnectionState.connecting: BleNativeConnectionState.connecting,
+        BleConnectionState.disconnecting:
+            BleNativeConnectionState.disconnecting,
+      };
+
+      for (final entry in mapping.entries) {
+        fakePlatform.connectionState = entry.key;
+        expect(await service.getConnectionState('aa:bb'), entry.value);
+      }
     });
 
     test(
-      'startScan checks permissions and delegates to UniversalBle',
+      'getConnectionState converts TimeoutException to operationTimeout',
+      () async {
+        final completer = Completer<void>();
+        addTearDown(completer.complete);
+        fakePlatform.getConnectionStateCompleter = completer;
+
+        await expectLater(
+          service.getConnectionState(
+            'aa:bb',
+            timeout: const Duration(milliseconds: 20),
+          ),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'startScan does not check permissions or availability internally',
       () async {
         fakePlatform
           ..permissionsGranted = false
-          ..availabilityState = AvailabilityState.poweredOn;
+          ..availabilityState = AvailabilityState.poweredOff;
 
         await service.startScan(serviceUuids: const ['180f']);
 
-        expect(fakePlatform.requestPermissionsCallCount, 1);
+        expect(fakePlatform.hasPermissionsCallCount, 0);
+        expect(fakePlatform.requestPermissionsCallCount, 0);
+        expect(fakePlatform.getAvailabilityCallCount, 0);
         expect(fakePlatform.startScanCallCount, 1);
         expect(fakePlatform.lastScanFilter?.withServices, ['180f']);
       },
     );
+
+    test('startScan converts timeout to operationTimeout', () async {
+      final completer = Completer<void>();
+      addTearDown(completer.complete);
+      fakePlatform.startScanCompleter = completer;
+
+      await expectLater(
+        service.startScan(timeout: const Duration(milliseconds: 20)),
+        throwsA(
+          isA<BleException>().having(
+            (e) => e.code,
+            'code',
+            BleErrorCode.operationTimeout,
+          ),
+        ),
+      );
+    });
+
+    test('stopScan converts timeout to operationTimeout', () async {
+      final completer = Completer<void>();
+      addTearDown(completer.complete);
+      fakePlatform.stopScanCompleter = completer;
+
+      await expectLater(
+        service.stopScan(timeout: const Duration(milliseconds: 20)),
+        throwsA(
+          isA<BleException>().having(
+            (e) => e.code,
+            'code',
+            BleErrorCode.operationTimeout,
+          ),
+        ),
+      );
+    });
+
+    test(
+      'connect does not check permissions internally and succeeds',
+      () async {
+      fakePlatform.permissionsGranted = false;
+
+      await service.connect('aa:bb');
+
+      expect(fakePlatform.hasPermissionsCallCount, 0);
+      expect(fakePlatform.requestPermissionsCallCount, 0);
+      expect(fakePlatform.connectCallCount, 1);
+    });
+
+    test('connect converts timeout to connectionTimeout', () async {
+      fakePlatform.emitConnectedOnConnect = false;
+
+      await expectLater(
+        service.connect('aa:bb', timeout: const Duration(milliseconds: 20)),
+        throwsA(
+          isA<BleException>().having(
+            (e) => e.code,
+            'code',
+            BleErrorCode.connectionTimeout,
+          ),
+        ),
+      );
+    });
+
+    test('disconnect converts timeout to operationTimeout', () async {
+      final completer = Completer<void>();
+      addTearDown(completer.complete);
+      fakePlatform.disconnectCompleter = completer;
+
+      await expectLater(
+        service.disconnect('aa:bb', timeout: const Duration(milliseconds: 20)),
+        throwsA(
+          isA<BleException>().having(
+            (e) => e.code,
+            'code',
+            BleErrorCode.operationTimeout,
+          ),
+        ),
+      );
+    });
 
     test('scanStream maps BleDevice to BleScannedDevice', () async {
       final futureDevice = service.scanStream.first;
@@ -190,13 +446,14 @@ void main() {
             deviceId: 'aa:bb',
             isConnected: false,
             errorMessage: 'Link lost',
-            errorCode: 'connectionTimeout',
+            errorCode: BleErrorCode.connectionTimeout,
           ),
         );
       },
     );
 
-    test('wraps UniversalBleException as BleException', () async {
+    test('wraps UniversalBleException and PlatformException as BleException',
+        () async {
       fakePlatform.connectException = UniversalBleException(
         code: UniversalBleErrorCode.connectionFailed,
         message: 'Failed to connect',
@@ -206,8 +463,36 @@ void main() {
         service.connect('aa:bb'),
         throwsA(
           const BleException(
-            code: 'connectionFailed',
+            code: BleErrorCode.connectionFailed,
             message: 'Failed to connect',
+          ),
+        ),
+      );
+
+      fakePlatform.connectException = PlatformException(
+        code: 'device_disconnected',
+        message: 'Dropped',
+      );
+
+      await expectLater(
+        service.connect('aa:bb'),
+        throwsA(
+          const BleException(
+            code: BleErrorCode.deviceDisconnected,
+            message: 'Dropped',
+          ),
+        ),
+      );
+
+      fakePlatform.startScanError = StateError('boom');
+
+      await expectLater(
+        service.startScan(),
+        throwsA(
+          isA<BleException>().having(
+            (e) => e.code,
+            'code',
+            BleErrorCode.unknown,
           ),
         ),
       );
@@ -227,7 +512,7 @@ void main() {
             BleAvailabilityState.poweredOn,
             emitsError(
               const BleException(
-                code: 'bluetoothNotAvailable',
+                code: BleErrorCode.bluetoothUnavailable,
                 message: 'Adapter error',
               ),
             ),
@@ -248,30 +533,41 @@ void main() {
       },
     );
 
-    test(
-      'scanStream wraps UniversalBleException errors as BleException',
-      () async {
-        final controller = StreamController<BleDevice>();
-        addTearDown(controller.close);
-        fakePlatform.scanStreamOverride = controller.stream;
+    test('scanStream wraps PlatformException and arbitrary errors', () async {
+      final controller = StreamController<BleDevice>();
+      addTearDown(controller.close);
+      fakePlatform.scanStreamOverride = controller.stream;
 
-        final expectation = expectLater(
-          service.scanStream,
+      final expectation = expectLater(
+        service.scanStream,
+        emitsInOrder([
           emitsError(
-            const BleException(code: 'failed', message: 'Scan stream error'),
+            const BleException(
+              code: BleErrorCode.scanFailed,
+              message: 'Scan failed',
+            ),
           ),
-        );
-
-        controller.addError(
-          UniversalBleException(
-            code: UniversalBleErrorCode.failed,
-            message: 'Scan stream error',
+          emitsError(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.unknown,
+            ),
           ),
-        );
+        ]),
+      );
 
-        await expectation;
-      },
-    );
+      controller
+        ..addError(
+          PlatformException(
+            code: 'scan_failed_internal_error',
+            message: 'Scan failed',
+          ),
+        )
+        ..addError(StateError('unexpected'));
+
+      await expectation;
+    });
 
     test(
       'connectionChangeStream wraps UniversalBleException as BleException',
@@ -284,7 +580,7 @@ void main() {
           service.connectionChangeStream('AA:BB'),
           emitsError(
             const BleException(
-              code: 'connectionTimeout',
+              code: BleErrorCode.connectionTimeout,
               message: 'Connection stream error',
             ),
           ),
