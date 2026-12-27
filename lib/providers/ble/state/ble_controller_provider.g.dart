@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 
-part of 'ble_connection_provider.dart';
+part of 'ble_controller_provider.dart';
 
 // **************************************************************************
 // RiverpodGenerator
@@ -9,51 +9,51 @@ part of 'ble_connection_provider.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 
-@ProviderFor(BleConnection)
-final bleConnectionProvider = BleConnectionProvider._();
+@ProviderFor(BleController)
+final bleControllerProvider = BleControllerProvider._();
 
-final class BleConnectionProvider
-    extends $NotifierProvider<BleConnection, BleConnectionState> {
-  BleConnectionProvider._()
+final class BleControllerProvider
+    extends $NotifierProvider<BleController, BleControllerState> {
+  BleControllerProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'bleConnectionProvider',
+        name: r'bleControllerProvider',
         isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$bleConnectionHash();
+  String debugGetCreateSourceHash() => _$bleControllerHash();
 
   @$internal
   @override
-  BleConnection create() => BleConnection();
+  BleController create() => BleController();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(BleConnectionState value) {
+  Override overrideWithValue(BleControllerState value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<BleConnectionState>(value),
+      providerOverride: $SyncValueProvider<BleControllerState>(value),
     );
   }
 }
 
-String _$bleConnectionHash() => r'f2f49e10d1e082f0143980e5a0712f59930a1c05';
+String _$bleControllerHash() => r'99e0a11fc9b020303d2bb47c246f5339096e8ae1';
 
-abstract class _$BleConnection extends $Notifier<BleConnectionState> {
-  BleConnectionState build();
+abstract class _$BleController extends $Notifier<BleControllerState> {
+  BleControllerState build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
-    final ref = this.ref as $Ref<BleConnectionState, BleConnectionState>;
+    final ref = this.ref as $Ref<BleControllerState, BleControllerState>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<BleConnectionState, BleConnectionState>,
-              BleConnectionState,
+              AnyNotifier<BleControllerState, BleControllerState>,
+              BleControllerState,
               Object?,
               Object?
             >;
