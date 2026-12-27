@@ -1623,7 +1623,9 @@ class BleController extends _$BleController {
       _cancelScanDurationTimer();
     }
     state = next;
-    if (next.phase == BlePhase.scanning && scanTimerOpId != null) {
+    if (scanTimerOpId != null &&
+        _canContinue(scanTimerOpId) &&
+        state.phase == BlePhase.scanning) {
       _startScanDurationTimer(scanTimerOpId);
     }
   }

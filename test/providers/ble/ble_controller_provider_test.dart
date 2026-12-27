@@ -1549,5 +1549,79 @@ void main() {
         expect(readTimerState().phase, BlePhase.scanning);
       },
     );
+
+    test('does not throw or start timer when listener synchronously disposes '
+        'container on entering scanning', () async {
+      timerContainer.listen(bleControllerProvider, (_, next) {
+        if (next.phase == BlePhase.scanning) {
+          timerContainer.dispose();
+        }
+      });
+
+      await expectLater(timerController().startScan(), completes);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await flushAsync();
+
+      expect(fakeService.stopScanCallCount, 0);
+    });
+
+    test('does not start stale timer when listener synchronously stops scan on '
+        'entering scanning', () async {
+      timerContainer.listen(bleControllerProvider, (_, next) {
+        if (next.phase == BlePhase.scanning) {
+          unawaited(timerController().stopScan());
+        }
+      });
+
+      await timerController().startScan();
+      await flushAsync();
+
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(fakeService.stopScanCallCount, 1);
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await flushAsync();
+      expect(fakeService.stopScanCallCount, 1);
+    });
+
+    test(
+      'does not throw or start timer when listener synchronously disposes '
+      'container on entering scanning',
+      () async {
+        timerContainer.listen(bleControllerProvider, (_, next) {
+          if (next.phase == BlePhase.scanning) {
+            timerContainer.dispose();
+          }
+        });
+
+        await expectLater(timerController().startScan(), completes);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await flushAsync();
+
+        expect(fakeService.stopScanCallCount, 0);
+      },
+    );
+
+    test(
+      'does not start stale timer when listener synchronously stops scan on '
+      'entering scanning',
+      () async {
+        timerContainer.listen(bleControllerProvider, (_, next) {
+          if (next.phase == BlePhase.scanning) {
+            unawaited(timerController().stopScan());
+          }
+        });
+
+        await timerController().startScan();
+        await flushAsync();
+
+        expect(readTimerState().phase, BlePhase.idle);
+        expect(fakeService.stopScanCallCount, 1);
+
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await flushAsync();
+        expect(fakeService.stopScanCallCount, 1);
+      },
+    );
   });
 }
