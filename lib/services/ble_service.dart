@@ -96,6 +96,7 @@ class BleService {
   Future<void> disconnect(String deviceId, {Duration? timeout}) =>
       _guard(() => UniversalBle.disconnect(deviceId), timeout: timeout);
 
+  // Future型に対してtimeout設定を包んで渡し、かつBLEライブラリからのerrorを独自変数にして返すためのヘルパー関数
   Future<T> _guard<T>(
     Future<T> Function() action, {
     Duration? timeout,
@@ -112,6 +113,7 @@ class BleService {
     }
   }
 
+  /// Stream型に対してtimeout設定を包んで渡し、かつBLEライブラリからのerrorを独自変数にして返すためのヘルパー関数
   Stream<T> _guardStream<T>(Stream<T> stream) {
     return stream.transform(
       StreamTransformer<T, T>.fromHandlers(
