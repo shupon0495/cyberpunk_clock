@@ -54,7 +54,7 @@ class BleController extends _$BleController {
   final List<BleScannedDevice> _pendingScanDevices = [];
   BleException? _pendingScanError;
   BleException? _pendingConnectDisconnectError;
-  int _operationId = 0;
+  int _operationId = 0; // 非同期処理が最新の動作を上書きしないための識別ID
   bool _isRecovering = false;
 
   @override
