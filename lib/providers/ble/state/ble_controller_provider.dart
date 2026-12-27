@@ -95,11 +95,7 @@ class BleController extends _$BleController {
     }
 
     _setState(
-      state.copyWith(
-        devices: const [],
-        hasScanned: false,
-        clearError: true,
-      ),
+      state.copyWith(devices: const [], hasScanned: false, clearError: true),
     );
     return decision;
   }
@@ -135,10 +131,7 @@ class BleController extends _$BleController {
     } on Object catch (error) {
       if (_canContinue(opId)) {
         _setState(
-          state.copyWith(
-            phase: BlePhase.idle,
-            error: _toBleException(error),
-          ),
+          state.copyWith(phase: BlePhase.idle, error: _toBleException(error)),
         );
       }
       return decision;
@@ -153,10 +146,7 @@ class BleController extends _$BleController {
     } on Object catch (error) {
       if (_canContinue(opId)) {
         _setState(
-          state.copyWith(
-            phase: BlePhase.idle,
-            error: _toBleException(error),
-          ),
+          state.copyWith(phase: BlePhase.idle, error: _toBleException(error)),
         );
       }
       return decision;
@@ -200,10 +190,7 @@ class BleController extends _$BleController {
         await _cancelScanSubscription();
         if (_canContinue(opId)) {
           _setState(
-            state.copyWith(
-              phase: BlePhase.recoveryRequired,
-              error: error,
-            ),
+            state.copyWith(phase: BlePhase.recoveryRequired, error: error),
           );
         }
         return decision;
@@ -270,10 +257,7 @@ class BleController extends _$BleController {
     switch (result.outcome) {
       case _NativeOpOutcome.timedOut:
         _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            error: result.error,
-          ),
+          state.copyWith(phase: BlePhase.recoveryRequired, error: result.error),
         );
       case _NativeOpOutcome.failed:
         await _reconcileAfterStopScanFailure(
@@ -1112,10 +1096,7 @@ class BleController extends _$BleController {
     } on Object catch (_) {
       if (_canContinue(opId)) {
         _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            error: startError,
-          ),
+          state.copyWith(phase: BlePhase.recoveryRequired, error: startError),
         );
       }
       return;
@@ -1136,10 +1117,7 @@ class BleController extends _$BleController {
     if (!_canContinue(opId)) return;
     if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
       _setState(
-        state.copyWith(
-          phase: BlePhase.recoveryRequired,
-          error: startError,
-        ),
+        state.copyWith(phase: BlePhase.recoveryRequired, error: startError),
       );
       return;
     }
@@ -1151,10 +1129,7 @@ class BleController extends _$BleController {
     } on Object catch (_) {
       if (_canContinue(opId)) {
         _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            error: startError,
-          ),
+          state.copyWith(phase: BlePhase.recoveryRequired, error: startError),
         );
       }
       return;
@@ -1187,10 +1162,7 @@ class BleController extends _$BleController {
     } on Object catch (_) {
       if (_canContinue(opId)) {
         _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            error: stopError,
-          ),
+          state.copyWith(phase: BlePhase.recoveryRequired, error: stopError),
         );
       }
       return;
@@ -1217,11 +1189,7 @@ class BleController extends _$BleController {
 
     if (!wasScanning) {
       _setState(
-        state.copyWith(
-          phase: BlePhase.idle,
-          clearDeviceId: true,
-          error: error,
-        ),
+        state.copyWith(phase: BlePhase.idle, clearDeviceId: true, error: error),
       );
       return;
     }
@@ -1264,11 +1232,7 @@ class BleController extends _$BleController {
       );
     } else {
       _setState(
-        state.copyWith(
-          phase: BlePhase.idle,
-          clearDeviceId: true,
-          error: error,
-        ),
+        state.copyWith(phase: BlePhase.idle, clearDeviceId: true, error: error),
       );
     }
   }
@@ -1517,9 +1481,7 @@ class BleController extends _$BleController {
     _upsertDevice(updated, device);
 
     _setState(
-      state.copyWith(
-        devices: List<BleScannedDevice>.unmodifiable(updated),
-      ),
+      state.copyWith(devices: List<BleScannedDevice>.unmodifiable(updated)),
     );
   }
 
@@ -1582,10 +1544,7 @@ class BleController extends _$BleController {
     } on Object catch (_) {
       if (_canContinue(opId)) {
         _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            error: bleError,
-          ),
+          state.copyWith(phase: BlePhase.recoveryRequired, error: bleError),
         );
       }
       return;
