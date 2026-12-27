@@ -1199,6 +1199,82 @@ void main() {
     expect(readState().error?.message, 'Dropped mid-connect');
   });
 
+  test('OS disconnect during connecting cleans up when connect fails even if '
+      'native state reports connected', () async {
+    final connectCompleter = Completer<void>();
+    fakeService
+      ..connectCompleter = connectCompleter
+      ..connectError = const BleException(
+        code: BleErrorCode.connectionFailed,
+        message: 'Connect failed',
+      )
+      ..getConnectionStateResults.addAll([
+        BleNativeConnectionState.connected,
+        BleNativeConnectionState.disconnected,
+      ]);
+
+    final connectFuture = controller().connect('aa:bb');
+    await Future<void>.delayed(Duration.zero);
+    expect(readState().phase, BlePhase.connecting);
+
+    fakeService.emitConnectionChange(
+      const BleConnectionEvent(
+        deviceId: 'aa:bb',
+        isConnected: false,
+        errorCode: BleErrorCode.deviceDisconnected,
+        errorMessage: 'Dropped before fail',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    connectCompleter.complete();
+    await connectFuture;
+
+    expect(fakeService.disconnectedDeviceIds, ['aa:bb']);
+    expect(readState().phase, BlePhase.idle);
+    expect(readState().deviceId, isNull);
+    expect(readState().error?.message, 'Dropped before fail');
+  });
+
+  test('OS disconnect during getConnectionState after failed connect cleans up '
+      'and returns to idle', () async {
+    final statusCompleter = Completer<void>();
+    fakeService
+      ..connectError = const BleException(
+        code: BleErrorCode.connectionFailed,
+        message: 'Connect failed',
+      )
+      ..getConnectionStateCompleter = statusCompleter
+      ..getConnectionStateResults.addAll([
+        BleNativeConnectionState.connected,
+        BleNativeConnectionState.connected,
+        BleNativeConnectionState.disconnected,
+      ]);
+
+    final connectFuture = controller().connect('aa:bb');
+    await Future<void>.delayed(Duration.zero);
+    expect(fakeService.getConnectionStateCallCount, 1);
+
+    fakeService.emitConnectionChange(
+      const BleConnectionEvent(
+        deviceId: 'aa:bb',
+        isConnected: false,
+        errorCode: BleErrorCode.deviceDisconnected,
+        errorMessage: 'Dropped during status check',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    fakeService.getConnectionStateCompleter = null;
+    statusCompleter.complete();
+    await connectFuture;
+
+    expect(fakeService.disconnectedDeviceIds, ['aa:bb']);
+    expect(readState().phase, BlePhase.idle);
+    expect(readState().deviceId, isNull);
+    expect(readState().error?.message, 'Dropped during status check');
+  });
+
   test('disposing container mid-operation cancels timer and ignores late '
       'completion safely', () async {
     final startCompleter = Completer<void>();

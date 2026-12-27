@@ -365,9 +365,17 @@ class BleController extends _$BleController {
         }
         return decision;
       case _NativeOpOutcome.failed:
-        final error = _pendingConnectDisconnectError ?? result.error!;
+        final disconnectError = _pendingConnectDisconnectError;
         _pendingConnectDisconnectError = null;
-        await _reconcileAfterConnectFailure(opId, normalizedId, error);
+        if (disconnectError != null) {
+          await _cleanupAfterLateConnectDisconnect(
+            opId,
+            normalizedId,
+            disconnectError,
+          );
+          return decision;
+        }
+        await _reconcileAfterConnectFailure(opId, normalizedId, result.error!);
         return decision;
       case _NativeOpOutcome.succeeded:
         final disconnectError = _pendingConnectDisconnectError;
@@ -1171,8 +1179,18 @@ class BleController extends _$BleController {
     }
     if (!_canContinue(opId)) return;
 
+    final disconnectError = _pendingConnectDisconnectError;
+    _pendingConnectDisconnectError = null;
+    if (disconnectError != null) {
+      await _cleanupAfterLateConnectDisconnect(opId, deviceId, disconnectError);
+      return;
+    }
+
     switch (nativeState) {
       case BleNativeConnectionState.connected:
+        if (_connectionSubscription == null) {
+          _subscribeConnectionChanges(deviceId, opId);
+        }
         state = state.copyWith(
           phase: BlePhase.connected,
           deviceId: deviceId,
