@@ -19,12 +19,17 @@ lib/
 ├── providers/
 │   ├── theme_provider.dart
 │   └── ble/
+│       ├── di/
+│       ├── state/
+│       └── derived/
 │
 ├── repositories/
 │
 ├── services/
+│   └── ble_service.dart
 │
 └── models/
+    └── ble/
 ```
 
 |ディレクトリ|役割|

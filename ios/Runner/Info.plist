@@ -66,5 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<!-- bluetoothの利用をするための設定 -->
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>時計の検索、接続および設定変更にBluetoothを使用します。</string>
 </dict>
 </plist>

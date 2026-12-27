@@ -1,11 +1,11 @@
-# KEIKO アプリ仕様書(2026-12-20)
+# KEIKO アプリ仕様書(2026-12-26)
 ## 1. 概要
 BLE通信を利用し、時計本体の状態確認・設定変更・接続機器の管理を行うアプリケーション。
 ## 2. 使用技術
 - Flutter：アプリケーション開発
 - Riverpod：状態管理
 - GoRouter：画面遷移・ルーティング
-- FlutterReactiveBle：BLE通信
+- universal_ble：BLE通信（モバイルに加え、開発・テスト用途のWindowsデスクトップ実行にも対応）
 - SharedPreferences：データの永続化
 ## 3. 機能要件
 ### 機器管理
@@ -32,16 +32,17 @@ BLE通信を利用し、時計本体の状態確認・設定変更・接続機�
 ## 5. 状態管理
 Riverpodを利用し、アプリ内の状態を一元管理する。同一の情報を複数の変更可能な状態として保持しない。
 
-|管理対象|Providerの採用候補|永続化|
-| --- | --- | --- |
-アプリの外観設定	|AsyncNotifierProvider|	あり
-登録済み機器一覧	|AsyncNotifierProvider|	あり
-BLE接続状態	|NotifierProvider|	なし
-BLEスキャン結果	|NotifierProvider|	なし
-現在の接続先の登録情報	|Provider（派生状態）|	なし
-バッテリー残量	|StreamProvider|	なし
-時計本体の設定	|AsyncNotifierProvider|	なし
+| 管理対象 | Providerの採用方針 | `keepAlive` | 永続化 |
+| --- | --- | --- | --- |
+| アプリの外観設定 | AsyncNotifierProvider | — | あり |
+| 登録済み機器一覧 | AsyncNotifierProvider | — | あり |
+| BLE操作・スキャン・接続・復旧状態（`BleController`） | NotifierProvider（単一状態機械） | `true` | なし |
+| Bluetooth有効状態（`bleAvailabilityProvider`） | StreamProvider | `false` (`autoDispose`) | なし |
+| 現在の接続先の登録情報 | Provider（派生状態） | — | なし |
+| バッテリー残量 | StreamProvider | — | なし |
+| 時計本体の設定 | AsyncNotifierProvider | — | なし |
 
+BLEのスキャン・接続・切断・復旧は単一の `BleController`（`bleControllerProvider`）で状態遷移表に基づき一元管理する。詳細は [ble_architecture.md](ble_architecture.md) を参照。
 現在接続している機器の登録情報は、接続先IDと登録済み機器一覧から導出する。
 ## 6. データの永続化
 SharedPreferencesを利用する。
@@ -77,8 +78,12 @@ lib/
 - 各ディレクトリは必要に応じて機能単位で細分化する。
 ## 9. 今後の検討事項
 - BLE通信プロトコル・Characteristicの定義
-- デバイスの識別方法・再接続方法
-- 接続失敗・切断時の処理
+- デバイスの識別方法・再接続方法（OSごとのDevice ID形式やBLE挙動の差異を含む）
+- 接続中のBluetooth OFF連動（`availabilityStream` の常時購読と状態機械の自動同期）
+- 権限取得中の画面離脱・アプリバックグラウンド遷移
+- タイムアウト後の遅延接続イベント・同一ID再試行の高度な競合ハンドリング
+- 登録済みデバイスの永続化・再接続フロー
+- iOS / Android / Windows実機でのタイムアウト値チューニング
 - 時計本体の設定項目
 - 各画面の詳細仕様
-- テスト・CIの方針
+- テスト・CIの方針（Windows PCでの実機BLEテストを含む）
