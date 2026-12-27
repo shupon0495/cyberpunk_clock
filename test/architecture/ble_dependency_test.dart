@@ -43,12 +43,9 @@ void main() {
         'lib',
         universalBleImportPattern,
       );
-      expect(
-        references,
-        ['lib/services/ble_service.dart'],
-        reason:
-            'universal_bleへの依存はlib/services/ble_service.dartに閉じ込めてください。',
-      );
+      expect(references, [
+        'lib/services/ble_service.dart',
+      ], reason: 'universal_bleへの依存はlib/services/ble_service.dartに閉じ込めてください。');
     });
 
     test('no file in lib may export universal_ble', () {
@@ -70,11 +67,9 @@ void main() {
           'test',
           universalBleImportPattern,
         );
-        expect(
-          references,
-          ['test/services/ble_service_test.dart'],
-          reason: 'テストでもuniversal_bleの直接参照はble_service_test.dartのみに限定してください。',
-        );
+        expect(references, [
+          'test/services/ble_service_test.dart',
+        ], reason: 'テストでもuniversal_bleの直接参照はble_service_test.dartのみに限定してください。');
       },
     );
 
@@ -102,34 +97,29 @@ void main() {
           'lib',
           bleServiceInstantiationPattern,
         );
-        expect(
-          references,
-          ['lib/providers/ble/di/ble_service_provider.dart'],
-          reason: 'BleServiceは直接生成せずbleServiceProvider経由でDIしてください。',
-        );
+        expect(references, [
+          'lib/providers/ble/di/ble_service_provider.dart',
+        ], reason: 'BleServiceは直接生成せずbleServiceProvider経由でDIしてください。');
       },
     );
 
-    test(
-      'lib/models/ble and lib/providers/ble must not import or export '
-      'flutter/services.dart',
-      () {
-        final modelRefs = findMatchingDartFiles(
-          'lib/models/ble',
-          flutterServicesPattern,
-        );
-        final providerRefs = findMatchingDartFiles(
-          'lib/providers/ble',
-          flutterServicesPattern,
-        );
-        expect(
-          [...modelRefs, ...providerRefs],
-          isEmpty,
-          reason:
-              'PlatformException等の変換はBleServiceに閉じ込め、'
-              'Model/Provider層へflutter/services.dartを漏らさないでください。',
-        );
-      },
-    );
+    test('lib/models/ble and lib/providers/ble must not import or export '
+        'flutter/services.dart', () {
+      final modelRefs = findMatchingDartFiles(
+        'lib/models/ble',
+        flutterServicesPattern,
+      );
+      final providerRefs = findMatchingDartFiles(
+        'lib/providers/ble',
+        flutterServicesPattern,
+      );
+      expect(
+        [...modelRefs, ...providerRefs],
+        isEmpty,
+        reason:
+            'PlatformException等の変換はBleServiceに閉じ込め、'
+            'Model/Provider層へflutter/services.dartを漏らさないでください。',
+      );
+    });
   });
 }

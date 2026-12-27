@@ -362,14 +362,15 @@ void main() {
     test(
       'connect does not check permissions internally and succeeds',
       () async {
-      fakePlatform.permissionsGranted = false;
+        fakePlatform.permissionsGranted = false;
 
-      await service.connect('aa:bb');
+        await service.connect('aa:bb');
 
-      expect(fakePlatform.hasPermissionsCallCount, 0);
-      expect(fakePlatform.requestPermissionsCallCount, 0);
-      expect(fakePlatform.connectCallCount, 1);
-    });
+        expect(fakePlatform.hasPermissionsCallCount, 0);
+        expect(fakePlatform.requestPermissionsCallCount, 0);
+        expect(fakePlatform.connectCallCount, 1);
+      },
+    );
 
     test('connect converts timeout to connectionTimeout', () async {
       fakePlatform.emitConnectedOnConnect = false;
@@ -452,51 +453,53 @@ void main() {
       },
     );
 
-    test('wraps UniversalBleException and PlatformException as BleException',
-        () async {
-      fakePlatform.connectException = UniversalBleException(
-        code: UniversalBleErrorCode.connectionFailed,
-        message: 'Failed to connect',
-      );
+    test(
+      'wraps UniversalBleException and PlatformException as BleException',
+      () async {
+        fakePlatform.connectException = UniversalBleException(
+          code: UniversalBleErrorCode.connectionFailed,
+          message: 'Failed to connect',
+        );
 
-      await expectLater(
-        service.connect('aa:bb'),
-        throwsA(
-          const BleException(
-            code: BleErrorCode.connectionFailed,
-            message: 'Failed to connect',
+        await expectLater(
+          service.connect('aa:bb'),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.connectionFailed,
+              message: 'Failed to connect',
+            ),
           ),
-        ),
-      );
+        );
 
-      fakePlatform.connectException = PlatformException(
-        code: 'device_disconnected',
-        message: 'Dropped',
-      );
+        fakePlatform.connectException = PlatformException(
+          code: 'device_disconnected',
+          message: 'Dropped',
+        );
 
-      await expectLater(
-        service.connect('aa:bb'),
-        throwsA(
-          const BleException(
-            code: BleErrorCode.deviceDisconnected,
-            message: 'Dropped',
+        await expectLater(
+          service.connect('aa:bb'),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.deviceDisconnected,
+              message: 'Dropped',
+            ),
           ),
-        ),
-      );
+        );
 
-      fakePlatform.startScanError = StateError('boom');
+        fakePlatform.startScanError = StateError('boom');
 
-      await expectLater(
-        service.startScan(),
-        throwsA(
-          isA<BleException>().having(
-            (e) => e.code,
-            'code',
-            BleErrorCode.unknown,
+        await expectLater(
+          service.startScan(),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.unknown,
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
 
     test(
       'availabilityStream maps AvailabilityState and wraps stream errors',

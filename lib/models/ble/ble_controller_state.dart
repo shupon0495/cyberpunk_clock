@@ -61,11 +61,6 @@ class BleControllerState {
   }
 
   @override
-  int get hashCode => Object.hash(
-    phase,
-    Object.hashAll(devices),
-    hasScanned,
-    deviceId,
-    error,
-  );
+  int get hashCode =>
+      Object.hash(phase, Object.hashAll(devices), hasScanned, deviceId, error);
 }

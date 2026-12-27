@@ -68,50 +68,47 @@ void main() {
     expect(readState().deviceId, 'aa:bb');
   });
 
-  test(
-    'startScan transitions idle -> startingScan -> scanning and updates '
-    'devices by normalized id',
-    () async {
-      final startCompleter = Completer<void>();
-      fakeService.startScanCompleter = startCompleter;
+  test('startScan transitions idle -> startingScan -> scanning and updates '
+      'devices by normalized id', () async {
+    final startCompleter = Completer<void>();
+    fakeService.startScanCompleter = startCompleter;
 
-      final startFuture = controller().startScan(
-        serviceUuids: const ['180f'],
-        skipDuplicates: true,
+    final startFuture = controller().startScan(
+      serviceUuids: const ['180f'],
+      skipDuplicates: true,
+    );
+    expect(readState().phase, BlePhase.startingScan);
+
+    await Future<void>.delayed(Duration.zero);
+    expect(fakeService.startScanCallCount, 1);
+    expect(fakeService.lastServiceUuids, ['180f']);
+    expect(fakeService.lastSkipDuplicates, isTrue);
+    expect(fakeService.lastStartScanTimeout, shortTimeouts.startScan);
+
+    startCompleter.complete();
+    final decision = await startFuture;
+    expect(decision, const BleActionDecision.allowed(BlePhase.startingScan));
+    expect(readState().phase, BlePhase.scanning);
+    expect(readState().hasScanned, isTrue);
+    expect(readState().error, isNull);
+
+    fakeService
+      ..emitScanDevice(
+        const BleScannedDevice(deviceId: 'AA:BB', name: 'KEIKO-1', rssi: -70),
+      )
+      ..emitScanDevice(
+        const BleScannedDevice(deviceId: 'cc:dd', name: 'KEIKO-2', rssi: -80),
+      )
+      ..emitScanDevice(
+        const BleScannedDevice(deviceId: 'aa:bb', name: 'KEIKO-1', rssi: -55),
       );
-      expect(readState().phase, BlePhase.startingScan);
+    await Future<void>.delayed(Duration.zero);
 
-      await Future<void>.delayed(Duration.zero);
-      expect(fakeService.startScanCallCount, 1);
-      expect(fakeService.lastServiceUuids, ['180f']);
-      expect(fakeService.lastSkipDuplicates, isTrue);
-      expect(fakeService.lastStartScanTimeout, shortTimeouts.startScan);
-
-      startCompleter.complete();
-      final decision = await startFuture;
-      expect(decision, const BleActionDecision.allowed(BlePhase.startingScan));
-      expect(readState().phase, BlePhase.scanning);
-      expect(readState().hasScanned, isTrue);
-      expect(readState().error, isNull);
-
-      fakeService
-        ..emitScanDevice(
-          const BleScannedDevice(deviceId: 'AA:BB', name: 'KEIKO-1', rssi: -70),
-        )
-        ..emitScanDevice(
-          const BleScannedDevice(deviceId: 'cc:dd', name: 'KEIKO-2', rssi: -80),
-        )
-        ..emitScanDevice(
-          const BleScannedDevice(deviceId: 'aa:bb', name: 'KEIKO-1', rssi: -55),
-        );
-      await Future<void>.delayed(Duration.zero);
-
-      final devices = readState().devices;
-      expect(devices, hasLength(2));
-      expect(devices[0].rssi, -55);
-      expect(devices[1].deviceId, 'cc:dd');
-    },
-  );
+    final devices = readState().devices;
+    expect(devices, hasLength(2));
+    expect(devices[0].rssi, -55);
+    expect(devices[1].deviceId, 'cc:dd');
+  });
 
   test(
     'synchronously rejects rapid double taps without queueing or overwriting '
@@ -172,33 +169,30 @@ void main() {
     },
   );
 
-  test(
-    'permission wait does not time out and prevents duplicate permission '
-    'prompts',
-    () async {
-      final permCompleter = Completer<void>();
-      fakeService.ensurePermissionsCompleter = permCompleter;
+  test('permission wait does not time out and prevents duplicate permission '
+      'prompts', () async {
+    final permCompleter = Completer<void>();
+    fakeService.ensurePermissionsCompleter = permCompleter;
 
-      final startFuture = controller().startScan();
-      // Wait longer than shortTimeouts (30ms).
-      await Future<void>.delayed(const Duration(milliseconds: 80));
+    final startFuture = controller().startScan();
+    // Wait longer than shortTimeouts (30ms).
+    await Future<void>.delayed(const Duration(milliseconds: 80));
 
-      expect(readState().phase, BlePhase.startingScan);
-      expect(readState().error, isNull);
-      expect(fakeService.ensurePermissionsCallCount, 1);
+    expect(readState().phase, BlePhase.startingScan);
+    expect(readState().error, isNull);
+    expect(fakeService.ensurePermissionsCallCount, 1);
 
-      final duplicate = await controller().startScan();
-      expect(
-        duplicate,
-        const BleActionDecision.rejected(BleRejectionReason.busy),
-      );
-      expect(fakeService.ensurePermissionsCallCount, 1);
+    final duplicate = await controller().startScan();
+    expect(
+      duplicate,
+      const BleActionDecision.rejected(BleRejectionReason.busy),
+    );
+    expect(fakeService.ensurePermissionsCallCount, 1);
 
-      permCompleter.complete();
-      await startFuture;
-      expect(readState().phase, BlePhase.scanning);
-    },
-  );
+    permCompleter.complete();
+    await startFuture;
+    expect(readState().phase, BlePhase.scanning);
+  });
 
   test(
     'startScan returns to idle with bluetoothUnavailable when Bluetooth is off',
@@ -256,23 +250,25 @@ void main() {
     },
   );
 
-  test('startScan failure enters recoveryRequired if isScanning fails',
-      () async {
-    fakeService
-      ..startScanError = const BleException(
-        code: BleErrorCode.scanFailed,
-        message: 'Start failed',
-      )
-      ..isScanningError = const BleException(
-        code: BleErrorCode.operationTimeout,
-        message: 'Query failed',
-      );
+  test(
+    'startScan failure enters recoveryRequired if isScanning fails',
+    () async {
+      fakeService
+        ..startScanError = const BleException(
+          code: BleErrorCode.scanFailed,
+          message: 'Start failed',
+        )
+        ..isScanningError = const BleException(
+          code: BleErrorCode.operationTimeout,
+          message: 'Query failed',
+        );
 
-    await controller().startScan();
+      await controller().startScan();
 
-    expect(readState().phase, BlePhase.recoveryRequired);
-    expect(readState().error?.message, 'Start failed');
-  });
+      expect(readState().phase, BlePhase.recoveryRequired);
+      expect(readState().error?.message, 'Start failed');
+    },
+  );
 
   test('stopScan failure restores scanning and allows retry', () async {
     await controller().startScan();
@@ -304,40 +300,44 @@ void main() {
     expect(readState().error, isNull);
   });
 
-  test('stopScan failure goes to idle if native scan already stopped',
-      () async {
-    await controller().startScan();
-    fakeService
-      ..stopScanError = const BleException(
-        code: BleErrorCode.operationTimeout,
-        message: 'Stop timeout',
-      )
-      ..nativeIsScanning = false;
+  test(
+    'stopScan failure goes to idle if native scan already stopped',
+    () async {
+      await controller().startScan();
+      fakeService
+        ..stopScanError = const BleException(
+          code: BleErrorCode.operationTimeout,
+          message: 'Stop timeout',
+        )
+        ..nativeIsScanning = false;
 
-    await controller().stopScan();
+      await controller().stopScan();
 
-    expect(readState().phase, BlePhase.idle);
-    expect(readState().error?.code, BleErrorCode.operationTimeout);
-  });
+      expect(readState().phase, BlePhase.idle);
+      expect(readState().error?.code, BleErrorCode.operationTimeout);
+    },
+  );
 
-  test('stopScan failure goes to recoveryRequired if isScanning throws',
-      () async {
-    await controller().startScan();
-    fakeService
-      ..stopScanError = const BleException(
-        code: BleErrorCode.operationTimeout,
-        message: 'Stop timeout',
-      )
-      ..isScanningError = const BleException(
-        code: BleErrorCode.unknown,
-        message: 'Query failed',
-      );
+  test(
+    'stopScan failure goes to recoveryRequired if isScanning throws',
+    () async {
+      await controller().startScan();
+      fakeService
+        ..stopScanError = const BleException(
+          code: BleErrorCode.operationTimeout,
+          message: 'Stop timeout',
+        )
+        ..isScanningError = const BleException(
+          code: BleErrorCode.unknown,
+          message: 'Query failed',
+        );
 
-    await controller().stopScan();
+      await controller().stopScan();
 
-    expect(readState().phase, BlePhase.recoveryRequired);
-    expect(readState().error?.code, BleErrorCode.operationTimeout);
-  });
+      expect(readState().phase, BlePhase.recoveryRequired);
+      expect(readState().error?.code, BleErrorCode.operationTimeout);
+    },
+  );
 
   test('clearScannedDevices obeys state rules', () async {
     await controller().startScan();
@@ -425,8 +425,10 @@ void main() {
 
       expect(phases, [BlePhase.connecting, BlePhase.connected]);
       expect(phases, isNot(contains(BlePhase.idle)));
-      expect(fakeService.callLog.indexOf('stopScan'),
-          lessThan(fakeService.callLog.indexOf('connect:aa:bb')));
+      expect(
+        fakeService.callLog.indexOf('stopScan'),
+        lessThan(fakeService.callLog.indexOf('connect:aa:bb')),
+      );
     },
   );
 
@@ -457,28 +459,25 @@ void main() {
     },
   );
 
-  test(
-    'connect from scanning enters recoveryRequired if stopScan fails and '
-    'isScanning throws',
-    () async {
-      await controller().startScan();
-      fakeService
-        ..stopScanError = const BleException(
-          code: BleErrorCode.operationTimeout,
-          message: 'Stop timeout',
-        )
-        ..isScanningError = const BleException(
-          code: BleErrorCode.unknown,
-          message: 'Query failed',
-        );
+  test('connect from scanning enters recoveryRequired if stopScan fails and '
+      'isScanning throws', () async {
+    await controller().startScan();
+    fakeService
+      ..stopScanError = const BleException(
+        code: BleErrorCode.operationTimeout,
+        message: 'Stop timeout',
+      )
+      ..isScanningError = const BleException(
+        code: BleErrorCode.unknown,
+        message: 'Query failed',
+      );
 
-      await controller().connect('aa:bb');
+    await controller().connect('aa:bb');
 
-      expect(fakeService.connectedDeviceIds, isEmpty);
-      expect(readState().phase, BlePhase.recoveryRequired);
-      expect(readState().deviceId, isNull);
-    },
-  );
+    expect(fakeService.connectedDeviceIds, isEmpty);
+    expect(readState().phase, BlePhase.recoveryRequired);
+    expect(readState().deviceId, isNull);
+  });
 
   test('connect timeout reconciles with native connection state', () async {
     // Case 1: native state is already connected -> sync success.
@@ -533,24 +532,26 @@ void main() {
     expect(readState().error?.code, BleErrorCode.connectionTimeout);
   });
 
-  test('connect failure enters recoveryRequired when status check throws',
-      () async {
-    fakeService
-      ..connectError = const BleException(
-        code: BleErrorCode.connectionFailed,
-        message: 'Failed',
-      )
-      ..getConnectionStateError = const BleException(
-        code: BleErrorCode.operationTimeout,
-        message: 'Status timeout',
-      );
+  test(
+    'connect failure enters recoveryRequired when status check throws',
+    () async {
+      fakeService
+        ..connectError = const BleException(
+          code: BleErrorCode.connectionFailed,
+          message: 'Failed',
+        )
+        ..getConnectionStateError = const BleException(
+          code: BleErrorCode.operationTimeout,
+          message: 'Status timeout',
+        );
 
-    await controller().connect('aa:bb');
+      await controller().connect('aa:bb');
 
-    expect(readState().phase, BlePhase.recoveryRequired);
-    expect(readState().deviceId, 'aa:bb');
-    expect(readState().error?.code, BleErrorCode.connectionFailed);
-  });
+      expect(readState().phase, BlePhase.recoveryRequired);
+      expect(readState().deviceId, 'aa:bb');
+      expect(readState().error?.code, BleErrorCode.connectionFailed);
+    },
+  );
 
   test(
     'disconnect detects silent non-disconnect and restores monitoring',
@@ -581,19 +582,21 @@ void main() {
     },
   );
 
-  test('disconnect enters recoveryRequired when state cannot be confirmed',
-      () async {
-    await controller().connect('aa:bb');
-    fakeService.getConnectionStateResults.add(
-      BleNativeConnectionState.disconnecting,
-    );
+  test(
+    'disconnect enters recoveryRequired when state cannot be confirmed',
+    () async {
+      await controller().connect('aa:bb');
+      fakeService.getConnectionStateResults.add(
+        BleNativeConnectionState.disconnecting,
+      );
 
-    await controller().disconnect();
+      await controller().disconnect();
 
-    expect(readState().phase, BlePhase.recoveryRequired);
-    expect(readState().deviceId, 'aa:bb');
-    expect(readState().error, isNotNull);
-  });
+      expect(readState().phase, BlePhase.recoveryRequired);
+      expect(readState().deviceId, 'aa:bb');
+      expect(readState().error, isNotNull);
+    },
+  );
 
   test(
     'recoveryRequired rejects all actions except recover and preserves error',
@@ -627,75 +630,80 @@ void main() {
     },
   );
 
-  test('recover prevents concurrent double execution and reconciles states',
-      () async {
-    // Enter recoveryRequired with deviceId aa:bb.
-    await controller().connect('aa:bb');
-    fakeService.getConnectionStateError = const BleException(
-      code: BleErrorCode.operationTimeout,
-      message: 'Status error',
-    );
-    await controller().disconnect();
-    expect(readState().phase, BlePhase.recoveryRequired);
+  test(
+    'recover prevents concurrent double execution and reconciles states',
+    () async {
+      // Enter recoveryRequired with deviceId aa:bb.
+      await controller().connect('aa:bb');
+      fakeService.getConnectionStateError = const BleException(
+        code: BleErrorCode.operationTimeout,
+        message: 'Status error',
+      );
+      await controller().disconnect();
+      expect(readState().phase, BlePhase.recoveryRequired);
 
-    // Pause recover inside isScanning and test concurrent rejection.
-    final queryCompleter = Completer<void>();
-    fakeService
-      ..getConnectionStateError = null
-      ..isScanningCompleter = queryCompleter
-      ..nativeIsScanning = false
-      ..nativeConnectionStates['aa:bb'] = BleNativeConnectionState.disconnected;
+      // Pause recover inside isScanning and test concurrent rejection.
+      final queryCompleter = Completer<void>();
+      fakeService
+        ..getConnectionStateError = null
+        ..isScanningCompleter = queryCompleter
+        ..nativeIsScanning = false
+        ..nativeConnectionStates['aa:bb'] =
+            BleNativeConnectionState.disconnected;
 
-    final firstRecover = controller().recover();
-    final secondRecover = await controller().recover();
-    expect(
-      secondRecover,
-      const BleActionDecision.rejected(BleRejectionReason.busy),
-    );
+      final firstRecover = controller().recover();
+      final secondRecover = await controller().recover();
+      expect(
+        secondRecover,
+        const BleActionDecision.rejected(BleRejectionReason.busy),
+      );
 
-    queryCompleter.complete();
-    fakeService.isScanningCompleter = null;
-    await firstRecover;
+      queryCompleter.complete();
+      fakeService.isScanningCompleter = null;
+      await firstRecover;
 
-    expect(readState().phase, BlePhase.idle);
-    expect(readState().deviceId, isNull);
-    expect(readState().error, isNull);
-  });
+      expect(readState().phase, BlePhase.idle);
+      expect(readState().deviceId, isNull);
+      expect(readState().error, isNull);
+    },
+  );
 
-  test('recover reconciles to connected and resolves scan+connected conflict',
-      () async {
-    await controller().connect('aa:bb');
-    fakeService.getConnectionStateError = const BleException(
-      code: BleErrorCode.operationTimeout,
-      message: 'Status error',
-    );
-    await controller().disconnect();
-    expect(readState().phase, BlePhase.recoveryRequired);
+  test(
+    'recover reconciles to connected and resolves scan+connected conflict',
+    () async {
+      await controller().connect('aa:bb');
+      fakeService.getConnectionStateError = const BleException(
+        code: BleErrorCode.operationTimeout,
+        message: 'Status error',
+      );
+      await controller().disconnect();
+      expect(readState().phase, BlePhase.recoveryRequired);
 
-    fakeService
-      ..getConnectionStateError = null
-      ..nativeIsScanning = true
-      ..nativeConnectionStates['aa:bb'] = BleNativeConnectionState.connected;
+      fakeService
+        ..getConnectionStateError = null
+        ..nativeIsScanning = true
+        ..nativeConnectionStates['aa:bb'] = BleNativeConnectionState.connected;
 
-    await controller().recover();
+      await controller().recover();
 
-    expect(fakeService.stopScanCallCount, 1);
-    expect(readState().phase, BlePhase.connected);
-    expect(readState().deviceId, 'aa:bb');
-    expect(readState().error, isNull);
+      expect(fakeService.stopScanCallCount, 1);
+      expect(readState().phase, BlePhase.connected);
+      expect(readState().deviceId, 'aa:bb');
+      expect(readState().error, isNull);
 
-    // Connection stream is restored.
-    fakeService.emitConnectionChange(
-      const BleConnectionEvent(
-        deviceId: 'aa:bb',
-        isConnected: false,
-        errorCode: BleErrorCode.deviceDisconnected,
-        errorMessage: 'Dropped',
-      ),
-    );
-    await Future<void>.delayed(Duration.zero);
-    expect(readState().phase, BlePhase.idle);
-  });
+      // Connection stream is restored.
+      fakeService.emitConnectionChange(
+        const BleConnectionEvent(
+          deviceId: 'aa:bb',
+          isConnected: false,
+          errorCode: BleErrorCode.deviceDisconnected,
+          errorMessage: 'Dropped',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(readState().phase, BlePhase.idle);
+    },
+  );
 
   test('recover reconciles to scanning and restores scan stream', () async {
     fakeService
@@ -864,17 +872,19 @@ void main() {
     },
   );
 
-  test('disposing container mid-operation finishes safely without throwing',
-      () async {
-    final permCompleter = Completer<void>();
-    fakeService.ensurePermissionsCompleter = permCompleter;
+  test(
+    'disposing container mid-operation finishes safely without throwing',
+    () async {
+      final permCompleter = Completer<void>();
+      fakeService.ensurePermissionsCompleter = permCompleter;
 
-    final startFuture = controller().startScan();
-    await Future<void>.delayed(Duration.zero);
+      final startFuture = controller().startScan();
+      await Future<void>.delayed(Duration.zero);
 
-    container.dispose();
-    permCompleter.complete();
+      container.dispose();
+      permCompleter.complete();
 
-    await expectLater(startFuture, completes);
-  });
+      await expectLater(startFuture, completes);
+    },
+  );
 }

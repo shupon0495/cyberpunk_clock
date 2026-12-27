@@ -26,11 +26,7 @@ enum BleRejectionReason {
 
 @immutable
 class BleActionDecision {
-  const new _({
-    required this.kind,
-    this.nextPhase,
-    this.rejectionReason,
-  });
+  const new _({required this.kind, this.nextPhase, this.rejectionReason});
 
   const new allowed(BlePhase nextPhase)
     : this._(kind: BleActionDecisionKind.allowed, nextPhase: nextPhase);
