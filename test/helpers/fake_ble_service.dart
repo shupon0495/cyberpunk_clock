@@ -69,6 +69,7 @@ class FakeBleService implements BleService {
   final List<Completer<void>> stopScanCompleters = [];
   Completer<void>? connectCompleter;
   Completer<void>? disconnectCompleter;
+  final List<Completer<void>> disconnectCompleters = [];
   final Map<String, Completer<void>> connectCompleters = {};
   final Map<String, Object> connectErrors = {};
   final List<Object> stopScanErrors = [];
@@ -250,7 +251,9 @@ class FakeBleService implements BleService {
     lastDisconnectTimeout = timeout;
     callLog.add('disconnect:$deviceId');
     await _runWithTimeout(() async {
-      if (disconnectCompleter != null) {
+      if (disconnectCompleters.isNotEmpty) {
+        await disconnectCompleters.removeAt(0).future;
+      } else if (disconnectCompleter != null) {
         await disconnectCompleter!.future;
       }
       final error = disconnectError;

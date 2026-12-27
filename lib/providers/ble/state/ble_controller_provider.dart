@@ -15,10 +15,45 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'ble_controller_provider.g.dart';
 
+enum _NativeOpKind { startScan, stopScan, connect, disconnect }
+
+enum _NativeOpOutcome { succeeded, failed, timedOut }
+
+class _NativeOpResult {
+  const new succeeded() : outcome = _NativeOpOutcome.succeeded, error = null;
+
+  const new failed(BleException this.error) : outcome = _NativeOpOutcome.failed;
+
+  const new timedOut(BleException this.error)
+    : outcome = _NativeOpOutcome.timedOut;
+
+  final _NativeOpOutcome outcome;
+  final BleException? error;
+}
+
+class _InFlightNativeOp {
+  new({required this.kind, required this.opId, this.deviceId});
+
+  final _NativeOpKind kind;
+  final int opId;
+  final String? deviceId;
+  Timer? timer;
+  late final Future<void> settledFuture;
+  bool settled = false;
+  bool succeeded = false;
+  BleException? error;
+  BleException? timedOutError;
+  void Function()? onDisposeCancel;
+}
+
 @Riverpod(keepAlive: true)
 class BleController extends _$BleController {
   StreamSubscription<BleScannedDevice>? _scanSubscription;
   StreamSubscription<BleConnectionEvent>? _connectionSubscription;
+  _InFlightNativeOp? _inFlightOp;
+  final List<BleScannedDevice> _pendingScanDevices = [];
+  BleException? _pendingScanError;
+  BleException? _pendingConnectDisconnectError;
   int _operationId = 0;
   bool _isRecovering = false;
 
@@ -27,6 +62,13 @@ class BleController extends _$BleController {
     ref.onDispose(() {
       _operationId++;
       _isRecovering = false;
+      final inFlight = _inFlightOp;
+      _inFlightOp = null;
+      inFlight?.timer?.cancel();
+      inFlight?.onDisposeCancel?.call();
+      _pendingScanDevices.clear();
+      _pendingScanError = null;
+      _pendingConnectDisconnectError = null;
       unawaited(_scanSubscription?.cancel());
       _scanSubscription = null;
       unawaited(_connectionSubscription?.cancel());
@@ -65,6 +107,8 @@ class BleController extends _$BleController {
     }
 
     final opId = ++_operationId;
+    _pendingScanDevices.clear();
+    _pendingScanError = null;
     state = state.copyWith(
       phase: BlePhase.startingScan,
       devices: const [],
@@ -119,25 +163,56 @@ class BleController extends _$BleController {
 
     _subscribeScanStream(opId);
 
-    try {
-      await bleService.startScan(
+    final result = await _runNativeOp(
+      kind: _NativeOpKind.startScan,
+      opId: opId,
+      action: () => bleService.startScan(
         serviceUuids: serviceUuids,
         skipDuplicates: skipDuplicates,
-        timeout: timeouts.startScan,
-      );
-    } on Object catch (error) {
-      await _reconcileAfterStartScanFailure(opId, _toBleException(error));
-      return decision;
-    }
-
+      ),
+      timeout: timeouts.startScan,
+    );
     if (!_canContinue(opId)) return decision;
 
-    state = state.copyWith(
-      phase: BlePhase.scanning,
-      hasScanned: true,
-      clearError: true,
-    );
-    return decision;
+    switch (result.outcome) {
+      case _NativeOpOutcome.timedOut:
+        final error = _pendingScanError ?? result.error!;
+        _pendingScanError = null;
+        _pendingScanDevices.clear();
+        await _cancelScanSubscription();
+        if (_canContinue(opId)) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            error: error,
+          );
+        }
+        return decision;
+      case _NativeOpOutcome.failed:
+        final error = _pendingScanError ?? result.error!;
+        _pendingScanError = null;
+        _pendingScanDevices.clear();
+        await _reconcileAfterStartScanFailure(opId, error);
+        return decision;
+      case _NativeOpOutcome.succeeded:
+        final streamError = _pendingScanError;
+        _pendingScanError = null;
+        if (streamError != null) {
+          _pendingScanDevices.clear();
+          await _reconcileAfterStartScanFailure(opId, streamError);
+          return decision;
+        }
+        final buffered = List<BleScannedDevice>.unmodifiable(
+          _pendingScanDevices,
+        );
+        _pendingScanDevices.clear();
+        state = state.copyWith(
+          phase: BlePhase.scanning,
+          devices: buffered,
+          hasScanned: true,
+          clearError: true,
+        );
+        return decision;
+    }
   }
 
   Future<BleActionDecision> stopScan() async {
@@ -158,16 +233,26 @@ class BleController extends _$BleController {
     await _cancelScanSubscription();
     if (!_canContinue(opId)) return decision;
 
-    try {
-      await bleService.stopScan(timeout: timeouts.stopScan);
-    } on Object catch (error) {
-      await _reconcileAfterStopScanFailure(opId, _toBleException(error));
-      return decision;
-    }
-
+    final result = await _runNativeOp(
+      kind: _NativeOpKind.stopScan,
+      opId: opId,
+      action: bleService.stopScan,
+      timeout: timeouts.stopScan,
+    );
     if (!_canContinue(opId)) return decision;
 
-    state = state.copyWith(phase: BlePhase.idle, clearError: true);
+    switch (result.outcome) {
+      case _NativeOpOutcome.timedOut:
+        state = state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          error: result.error,
+        );
+      case _NativeOpOutcome.failed:
+        await _reconcileAfterStopScanFailure(opId, result.error!);
+      case _NativeOpOutcome.succeeded:
+        state = state.copyWith(phase: BlePhase.idle, clearError: true);
+    }
+
     return decision;
   }
 
@@ -184,6 +269,7 @@ class BleController extends _$BleController {
     final normalizedId = _normalizeDeviceId(deviceId);
     final wasScanning = state.phase == BlePhase.scanning;
     final opId = ++_operationId;
+    _pendingConnectDisconnectError = null;
     state = state.copyWith(
       phase: BlePhase.connecting,
       deviceId: normalizedId,
@@ -228,13 +314,26 @@ class BleController extends _$BleController {
       await _cancelScanSubscription();
       if (!_canContinue(opId)) return decision;
 
-      try {
-        await bleService.stopScan(timeout: timeouts.stopScan);
-      } on Object catch (error) {
-        await _handlePreConnectFailure(opId, true, _toBleException(error));
+      final stopResult = await _runNativeOp(
+        kind: _NativeOpKind.stopScan,
+        opId: opId,
+        action: bleService.stopScan,
+        timeout: timeouts.stopScan,
+      );
+      if (!_canContinue(opId)) return decision;
+
+      if (stopResult.outcome == _NativeOpOutcome.timedOut) {
+        state = state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          clearDeviceId: true,
+          error: stopResult.error,
+        );
         return decision;
       }
-      if (!_canContinue(opId)) return decision;
+      if (stopResult.outcome == _NativeOpOutcome.failed) {
+        await _handlePreConnectFailure(opId, true, stopResult.error!);
+        return decision;
+      }
     }
 
     await _cancelConnectionSubscription();
@@ -242,25 +341,52 @@ class BleController extends _$BleController {
 
     _subscribeConnectionChanges(normalizedId, opId);
 
-    try {
-      await bleService.connect(normalizedId, timeout: timeouts.connect);
-    } on Object catch (error) {
-      await _reconcileAfterConnectFailure(
-        opId,
-        normalizedId,
-        _toBleException(error),
-      );
-      return decision;
-    }
-
+    final result = await _runNativeOp(
+      kind: _NativeOpKind.connect,
+      opId: opId,
+      deviceId: normalizedId,
+      action: () => bleService.connect(normalizedId),
+      timeout: timeouts.connect,
+      timeoutErrorCode: BleErrorCode.connectionTimeout,
+    );
     if (!_canContinue(opId)) return decision;
 
-    state = state.copyWith(
-      phase: BlePhase.connected,
-      deviceId: normalizedId,
-      clearError: true,
-    );
-    return decision;
+    switch (result.outcome) {
+      case _NativeOpOutcome.timedOut:
+        final error = _pendingConnectDisconnectError ?? result.error!;
+        _pendingConnectDisconnectError = null;
+        await _cancelConnectionSubscription();
+        if (_canContinue(opId)) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            deviceId: normalizedId,
+            error: error,
+          );
+        }
+        return decision;
+      case _NativeOpOutcome.failed:
+        final error = _pendingConnectDisconnectError ?? result.error!;
+        _pendingConnectDisconnectError = null;
+        await _reconcileAfterConnectFailure(opId, normalizedId, error);
+        return decision;
+      case _NativeOpOutcome.succeeded:
+        final disconnectError = _pendingConnectDisconnectError;
+        _pendingConnectDisconnectError = null;
+        if (disconnectError != null) {
+          await _cleanupAfterLateConnectDisconnect(
+            opId,
+            normalizedId,
+            disconnectError,
+          );
+          return decision;
+        }
+        state = state.copyWith(
+          phase: BlePhase.connected,
+          deviceId: normalizedId,
+          clearError: true,
+        );
+        return decision;
+    }
   }
 
   Future<BleActionDecision> disconnect() async {
@@ -286,13 +412,25 @@ class BleController extends _$BleController {
     await _cancelConnectionSubscription();
     if (!_canContinue(opId)) return decision;
 
-    BleException? disconnectError;
-    try {
-      await bleService.disconnect(targetId, timeout: timeouts.disconnect);
-    } on Object catch (error) {
-      disconnectError = _toBleException(error);
-    }
+    final result = await _runNativeOp(
+      kind: _NativeOpKind.disconnect,
+      opId: opId,
+      deviceId: targetId,
+      action: () => bleService.disconnect(targetId),
+      timeout: timeouts.disconnect,
+    );
     if (!_canContinue(opId)) return decision;
+
+    if (result.outcome == _NativeOpOutcome.timedOut) {
+      state = state.copyWith(
+        phase: BlePhase.recoveryRequired,
+        deviceId: targetId,
+        error: result.error,
+      );
+      return decision;
+    }
+
+    final disconnectError = result.error;
 
     BleNativeConnectionState nativeState;
     try {
@@ -364,15 +502,167 @@ class BleController extends _$BleController {
 
     _isRecovering = true;
     final opId = ++_operationId;
-    final targetDeviceId = state.deviceId;
-    final bleService = ref.read(bleServiceProvider);
     final timeouts = ref.read(bleTimeoutsProvider);
 
     try {
+      final pending = _inFlightOp;
+      if (pending != null && !pending.settled) {
+        try {
+          await pending.settledFuture.timeout(timeouts.statusCheck);
+        } on TimeoutException {
+          if (_canContinue(opId)) {
+            state = state.copyWith(
+              phase: BlePhase.recoveryRequired,
+              error: const BleException(
+                code: BleErrorCode.operationTimeout,
+                message: 'Previous BLE operation is still in progress.',
+              ),
+            );
+          }
+          return decision;
+        }
+        if (!_canContinue(opId)) return decision;
+      }
+
+      if (pending != null) {
+        if (identical(_inFlightOp, pending)) {
+          _inFlightOp = null;
+        }
+        await _reconcileSettledOp(
+          opId: opId,
+          tracked: pending,
+          preserveError: null,
+        );
+        return decision;
+      }
+
       await _cancelScanSubscription();
       await _cancelConnectionSubscription();
       if (!_canContinue(opId)) return decision;
 
+      await _reconcileFromNativeSnapshot(
+        opId: opId,
+        targetDeviceId: state.deviceId,
+        errorToKeep: null,
+        allowConflictCleanup: true,
+      );
+      return decision;
+    } finally {
+      _isRecovering = false;
+    }
+  }
+
+  Future<_NativeOpResult> _runNativeOp({
+    required _NativeOpKind kind,
+    required int opId,
+    required Future<void> Function() action,
+    required Duration timeout,
+    BleErrorCode timeoutErrorCode = BleErrorCode.operationTimeout,
+    String? deviceId,
+  }) {
+    final tracked = _InFlightNativeOp(
+      kind: kind,
+      opId: opId,
+      deviceId: deviceId,
+    );
+    final completion = Completer<_NativeOpResult>();
+    _inFlightOp = tracked;
+
+    tracked.onDisposeCancel = () {
+      if (!completion.isCompleted) {
+        completion.complete(
+          const _NativeOpResult.failed(
+            BleException(
+              code: BleErrorCode.operationCancelled,
+              message: 'BLE controller disposed.',
+            ),
+          ),
+        );
+      }
+    };
+
+    final timer = Timer(timeout, () {
+      if (tracked.settled || completion.isCompleted) return;
+      final timeoutError = BleException(
+        code: timeoutErrorCode,
+        message: 'BLE operation timed out.',
+      );
+      tracked.timedOutError = timeoutError;
+      completion.complete(_NativeOpResult.timedOut(timeoutError));
+    });
+    tracked.timer = timer;
+
+    final rawFuture = Future<void>.sync(action);
+    tracked.settledFuture = rawFuture.then(
+      (_) {
+        timer.cancel();
+        tracked
+          ..settled = true
+          ..succeeded = true;
+        if (!completion.isCompleted) {
+          if (identical(_inFlightOp, tracked)) {
+            _inFlightOp = null;
+          }
+          completion.complete(const _NativeOpResult.succeeded());
+        } else {
+          unawaited(_onLateNativeOpSettled(tracked));
+        }
+      },
+      onError: (Object error, StackTrace _) {
+        timer.cancel();
+        final bleError = _toBleException(error);
+        tracked
+          ..settled = true
+          ..succeeded = false
+          ..error = bleError;
+        if (!completion.isCompleted) {
+          if (identical(_inFlightOp, tracked)) {
+            _inFlightOp = null;
+          }
+          completion.complete(_NativeOpResult.failed(bleError));
+        } else {
+          unawaited(_onLateNativeOpSettled(tracked));
+        }
+      },
+    );
+
+    return completion.future;
+  }
+
+  Future<void> _onLateNativeOpSettled(_InFlightNativeOp tracked) async {
+    if (identical(_inFlightOp, tracked)) {
+      _inFlightOp = null;
+    }
+    if (!ref.mounted || _isRecovering) return;
+    if (state.phase != BlePhase.recoveryRequired) return;
+
+    _isRecovering = true;
+    final opId = ++_operationId;
+    try {
+      await _reconcileSettledOp(
+        opId: opId,
+        tracked: tracked,
+        preserveError: tracked.timedOutError ?? state.error,
+      );
+    } finally {
+      _isRecovering = false;
+    }
+  }
+
+  Future<void> _reconcileSettledOp({
+    required int opId,
+    required _InFlightNativeOp tracked,
+    required BleException? preserveError,
+  }) async {
+    await _cancelScanSubscription();
+    await _cancelConnectionSubscription();
+    if (!_canContinue(opId)) return;
+
+    final bleService = ref.read(bleServiceProvider);
+    final timeouts = ref.read(bleTimeoutsProvider);
+    final targetDeviceId = tracked.deviceId ?? state.deviceId;
+
+    if (tracked.kind == _NativeOpKind.startScan) {
       bool nativeScanning;
       try {
         nativeScanning = await bleService.isScanning(
@@ -382,77 +672,28 @@ class BleController extends _$BleController {
         if (_canContinue(opId)) {
           state = state.copyWith(
             phase: BlePhase.recoveryRequired,
-            error: _toBleException(error),
+            error: preserveError ?? _toBleException(error),
           );
         }
-        return decision;
+        return;
       }
-      if (!_canContinue(opId)) return decision;
+      if (!_canContinue(opId)) return;
 
-      var nativeConnection = BleNativeConnectionState.disconnected;
-      if (targetDeviceId != null) {
-        try {
-          nativeConnection = await bleService.getConnectionState(
-            targetDeviceId,
-            timeout: timeouts.statusCheck,
+      if (nativeScanning) {
+        final cleanupResult = await _runNativeOp(
+          kind: _NativeOpKind.stopScan,
+          opId: opId,
+          action: bleService.stopScan,
+          timeout: timeouts.stopScan,
+        );
+        if (!_canContinue(opId)) return;
+        if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            error: preserveError ?? cleanupResult.error,
           );
-        } on Object catch (error) {
-          if (_canContinue(opId)) {
-            state = state.copyWith(
-              phase: BlePhase.recoveryRequired,
-              error: _toBleException(error),
-            );
-          }
-          return decision;
+          return;
         }
-        if (!_canContinue(opId)) return decision;
-
-        if (nativeConnection == BleNativeConnectionState.connecting ||
-            nativeConnection == BleNativeConnectionState.disconnecting) {
-          try {
-            await bleService.disconnect(
-              targetDeviceId,
-              timeout: timeouts.disconnect,
-            );
-          } on Object catch (_) {}
-          if (!_canContinue(opId)) return decision;
-
-          try {
-            nativeConnection = await bleService.getConnectionState(
-              targetDeviceId,
-              timeout: timeouts.statusCheck,
-            );
-          } on Object catch (error) {
-            if (_canContinue(opId)) {
-              state = state.copyWith(
-                phase: BlePhase.recoveryRequired,
-                error: _toBleException(error),
-              );
-            }
-            return decision;
-          }
-          if (!_canContinue(opId)) return decision;
-
-          if (nativeConnection == BleNativeConnectionState.connecting ||
-              nativeConnection == BleNativeConnectionState.disconnecting) {
-            state = state.copyWith(
-              phase: BlePhase.recoveryRequired,
-              error: const BleException(
-                code: BleErrorCode.unknown,
-                message: 'Device remained in a transitional connection state.',
-              ),
-            );
-            return decision;
-          }
-        }
-      }
-
-      if (nativeConnection == BleNativeConnectionState.connected &&
-          nativeScanning) {
-        try {
-          await bleService.stopScan(timeout: timeouts.stopScan);
-        } on Object catch (_) {}
-        if (!_canContinue(opId)) return decision;
 
         try {
           nativeScanning = await bleService.isScanning(
@@ -462,51 +703,286 @@ class BleController extends _$BleController {
           if (_canContinue(opId)) {
             state = state.copyWith(
               phase: BlePhase.recoveryRequired,
-              error: _toBleException(error),
+              error: preserveError ?? _toBleException(error),
             );
           }
-          return decision;
+          return;
         }
-        if (!_canContinue(opId)) return decision;
+        if (!_canContinue(opId)) return;
 
         if (nativeScanning) {
           state = state.copyWith(
             phase: BlePhase.recoveryRequired,
-            error: const BleException(
-              code: BleErrorCode.scanFailed,
-              message: 'Failed to stop scan while device is connected.',
-            ),
+            error: preserveError ?? cleanupResult.error,
           );
-          return decision;
+          return;
         }
       }
+    } else if (tracked.kind == _NativeOpKind.connect &&
+        tracked.deviceId != null) {
+      BleNativeConnectionState nativeConnection;
+      try {
+        nativeConnection = await bleService.getConnectionState(
+          tracked.deviceId!,
+          timeout: timeouts.statusCheck,
+        );
+      } on Object catch (error) {
+        if (_canContinue(opId)) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            deviceId: tracked.deviceId,
+            error: preserveError ?? _toBleException(error),
+          );
+        }
+        return;
+      }
+      if (!_canContinue(opId)) return;
 
-      if (nativeConnection == BleNativeConnectionState.connected &&
-          targetDeviceId != null) {
-        _subscribeConnectionChanges(targetDeviceId, opId);
-        state = state.copyWith(
-          phase: BlePhase.connected,
-          deviceId: targetDeviceId,
-          clearError: true,
+      if (nativeConnection != BleNativeConnectionState.disconnected) {
+        final cleanupResult = await _runNativeOp(
+          kind: _NativeOpKind.disconnect,
+          opId: opId,
+          deviceId: tracked.deviceId,
+          action: () => bleService.disconnect(tracked.deviceId!),
+          timeout: timeouts.disconnect,
         );
-      } else if (nativeScanning) {
-        _subscribeScanStream(opId);
+        if (!_canContinue(opId)) return;
+        if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            deviceId: tracked.deviceId,
+            error: preserveError ?? cleanupResult.error,
+          );
+          return;
+        }
+
+        try {
+          nativeConnection = await bleService.getConnectionState(
+            tracked.deviceId!,
+            timeout: timeouts.statusCheck,
+          );
+        } on Object catch (error) {
+          if (_canContinue(opId)) {
+            state = state.copyWith(
+              phase: BlePhase.recoveryRequired,
+              deviceId: tracked.deviceId,
+              error: preserveError ?? _toBleException(error),
+            );
+          }
+          return;
+        }
+        if (!_canContinue(opId)) return;
+
+        if (nativeConnection != BleNativeConnectionState.disconnected) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            deviceId: tracked.deviceId,
+            error: preserveError ?? cleanupResult.error,
+          );
+          return;
+        }
+      }
+    }
+
+    await _reconcileFromNativeSnapshot(
+      opId: opId,
+      targetDeviceId: targetDeviceId,
+      errorToKeep: preserveError,
+      allowConflictCleanup: false,
+    );
+  }
+
+  Future<void> _reconcileFromNativeSnapshot({
+    required int opId,
+    required String? targetDeviceId,
+    required BleException? errorToKeep,
+    required bool allowConflictCleanup,
+  }) async {
+    final bleService = ref.read(bleServiceProvider);
+    final timeouts = ref.read(bleTimeoutsProvider);
+
+    bool nativeScanning;
+    try {
+      nativeScanning = await bleService.isScanning(
+        timeout: timeouts.statusCheck,
+      );
+    } on Object catch (error) {
+      if (_canContinue(opId)) {
         state = state.copyWith(
-          phase: BlePhase.scanning,
-          clearDeviceId: true,
-          clearError: true,
-        );
-      } else {
-        state = state.copyWith(
-          phase: BlePhase.idle,
-          clearDeviceId: true,
-          clearError: true,
+          phase: BlePhase.recoveryRequired,
+          error: errorToKeep ?? _toBleException(error),
         );
       }
+      return;
+    }
+    if (!_canContinue(opId)) return;
 
-      return decision;
-    } finally {
-      _isRecovering = false;
+    var nativeConnection = BleNativeConnectionState.disconnected;
+    if (targetDeviceId != null) {
+      try {
+        nativeConnection = await bleService.getConnectionState(
+          targetDeviceId,
+          timeout: timeouts.statusCheck,
+        );
+      } on Object catch (error) {
+        if (_canContinue(opId)) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            error: errorToKeep ?? _toBleException(error),
+          );
+        }
+        return;
+      }
+      if (!_canContinue(opId)) return;
+
+      if (nativeConnection == BleNativeConnectionState.connecting ||
+          nativeConnection == BleNativeConnectionState.disconnecting) {
+        if (!allowConflictCleanup) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            error:
+                errorToKeep ??
+                const BleException(
+                  code: BleErrorCode.unknown,
+                  message:
+                      'Device remained in a transitional connection state.',
+                ),
+          );
+          return;
+        }
+
+        final cleanupResult = await _runNativeOp(
+          kind: _NativeOpKind.disconnect,
+          opId: opId,
+          deviceId: targetDeviceId,
+          action: () => bleService.disconnect(targetDeviceId),
+          timeout: timeouts.disconnect,
+        );
+        if (!_canContinue(opId)) return;
+        if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            error: errorToKeep ?? cleanupResult.error,
+          );
+          return;
+        }
+
+        try {
+          nativeConnection = await bleService.getConnectionState(
+            targetDeviceId,
+            timeout: timeouts.statusCheck,
+          );
+        } on Object catch (error) {
+          if (_canContinue(opId)) {
+            state = state.copyWith(
+              phase: BlePhase.recoveryRequired,
+              error: errorToKeep ?? _toBleException(error),
+            );
+          }
+          return;
+        }
+        if (!_canContinue(opId)) return;
+
+        if (nativeConnection == BleNativeConnectionState.connecting ||
+            nativeConnection == BleNativeConnectionState.disconnecting) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            error:
+                errorToKeep ??
+                const BleException(
+                  code: BleErrorCode.unknown,
+                  message:
+                      'Device remained in a transitional connection state.',
+                ),
+          );
+          return;
+        }
+      }
+    }
+
+    if (nativeConnection == BleNativeConnectionState.connected &&
+        nativeScanning) {
+      if (!allowConflictCleanup) {
+        state = state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          error:
+              errorToKeep ??
+              const BleException(
+                code: BleErrorCode.scanFailed,
+                message: 'Failed to stop scan while device is connected.',
+              ),
+        );
+        return;
+      }
+
+      final cleanupResult = await _runNativeOp(
+        kind: _NativeOpKind.stopScan,
+        opId: opId,
+        action: bleService.stopScan,
+        timeout: timeouts.stopScan,
+      );
+      if (!_canContinue(opId)) return;
+      if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
+        state = state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          error: errorToKeep ?? cleanupResult.error,
+        );
+        return;
+      }
+
+      try {
+        nativeScanning = await bleService.isScanning(
+          timeout: timeouts.statusCheck,
+        );
+      } on Object catch (error) {
+        if (_canContinue(opId)) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            error: errorToKeep ?? _toBleException(error),
+          );
+        }
+        return;
+      }
+      if (!_canContinue(opId)) return;
+
+      if (nativeScanning) {
+        state = state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          error:
+              errorToKeep ??
+              const BleException(
+                code: BleErrorCode.scanFailed,
+                message: 'Failed to stop scan while device is connected.',
+              ),
+        );
+        return;
+      }
+    }
+
+    if (nativeConnection == BleNativeConnectionState.connected &&
+        targetDeviceId != null) {
+      _subscribeConnectionChanges(targetDeviceId, opId);
+      state = state.copyWith(
+        phase: BlePhase.connected,
+        deviceId: targetDeviceId,
+        error: errorToKeep,
+        clearError: errorToKeep == null,
+      );
+    } else if (nativeScanning) {
+      _subscribeScanStream(opId);
+      state = state.copyWith(
+        phase: BlePhase.scanning,
+        clearDeviceId: true,
+        error: errorToKeep,
+        clearError: errorToKeep == null,
+      );
+    } else {
+      state = state.copyWith(
+        phase: BlePhase.idle,
+        clearDeviceId: true,
+        error: errorToKeep,
+        clearError: errorToKeep == null,
+      );
     }
   }
 
@@ -541,10 +1017,20 @@ class BleController extends _$BleController {
       return;
     }
 
-    try {
-      await bleService.stopScan(timeout: timeouts.stopScan);
-    } on Object catch (_) {}
+    final cleanupResult = await _runNativeOp(
+      kind: _NativeOpKind.stopScan,
+      opId: opId,
+      action: bleService.stopScan,
+      timeout: timeouts.stopScan,
+    );
     if (!_canContinue(opId)) return;
+    if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
+      state = state.copyWith(
+        phase: BlePhase.recoveryRequired,
+        error: startError,
+      );
+      return;
+    }
 
     try {
       nativeScanning = await bleService.isScanning(
@@ -705,10 +1191,22 @@ class BleController extends _$BleController {
         await _cancelConnectionSubscription();
         if (!_canContinue(opId)) return;
 
-        try {
-          await bleService.disconnect(deviceId, timeout: timeouts.disconnect);
-        } on Object catch (_) {}
+        final cleanupResult = await _runNativeOp(
+          kind: _NativeOpKind.disconnect,
+          opId: opId,
+          deviceId: deviceId,
+          action: () => bleService.disconnect(deviceId),
+          timeout: timeouts.disconnect,
+        );
         if (!_canContinue(opId)) return;
+        if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
+          state = state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            deviceId: deviceId,
+            error: connectError,
+          );
+          return;
+        }
 
         try {
           nativeState = await bleService.getConnectionState(
@@ -743,6 +1241,93 @@ class BleController extends _$BleController {
     }
   }
 
+  Future<void> _cleanupAfterLateConnectDisconnect(
+    int opId,
+    String deviceId,
+    BleException disconnectError,
+  ) async {
+    await _cancelConnectionSubscription();
+    if (!_canContinue(opId)) return;
+
+    final bleService = ref.read(bleServiceProvider);
+    final timeouts = ref.read(bleTimeoutsProvider);
+
+    BleNativeConnectionState nativeState;
+    try {
+      nativeState = await bleService.getConnectionState(
+        deviceId,
+        timeout: timeouts.statusCheck,
+      );
+    } on Object catch (_) {
+      if (_canContinue(opId)) {
+        state = state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          deviceId: deviceId,
+          error: disconnectError,
+        );
+      }
+      return;
+    }
+    if (!_canContinue(opId)) return;
+
+    if (nativeState == BleNativeConnectionState.disconnected) {
+      state = state.copyWith(
+        phase: BlePhase.idle,
+        clearDeviceId: true,
+        error: disconnectError,
+      );
+      return;
+    }
+
+    final cleanupResult = await _runNativeOp(
+      kind: _NativeOpKind.disconnect,
+      opId: opId,
+      deviceId: deviceId,
+      action: () => bleService.disconnect(deviceId),
+      timeout: timeouts.disconnect,
+    );
+    if (!_canContinue(opId)) return;
+    if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
+      state = state.copyWith(
+        phase: BlePhase.recoveryRequired,
+        deviceId: deviceId,
+        error: disconnectError,
+      );
+      return;
+    }
+
+    try {
+      nativeState = await bleService.getConnectionState(
+        deviceId,
+        timeout: timeouts.statusCheck,
+      );
+    } on Object catch (_) {
+      if (_canContinue(opId)) {
+        state = state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          deviceId: deviceId,
+          error: disconnectError,
+        );
+      }
+      return;
+    }
+    if (!_canContinue(opId)) return;
+
+    if (nativeState == BleNativeConnectionState.disconnected) {
+      state = state.copyWith(
+        phase: BlePhase.idle,
+        clearDeviceId: true,
+        error: disconnectError,
+      );
+    } else {
+      state = state.copyWith(
+        phase: BlePhase.recoveryRequired,
+        deviceId: deviceId,
+        error: disconnectError,
+      );
+    }
+  }
+
   void _subscribeScanStream(int opId) {
     final bleService = ref.read(bleServiceProvider);
     _scanSubscription = bleService.scanStream.listen(
@@ -752,26 +1337,45 @@ class BleController extends _$BleController {
   }
 
   void _onScanDevice(BleScannedDevice device, int opId) {
-    if (!_canContinue(opId) || state.phase != BlePhase.scanning) return;
+    if (!_canContinue(opId)) return;
 
-    final normalizedDeviceId = _normalizeDeviceId(device.deviceId);
-    final updated = List<BleScannedDevice>.of(state.devices);
-    final index = updated.indexWhere(
-      (d) => _normalizeDeviceId(d.deviceId) == normalizedDeviceId,
-    );
-    if (index >= 0) {
-      updated[index] = device;
-    } else {
-      updated.add(device);
+    if (state.phase == BlePhase.startingScan) {
+      if (_pendingScanError != null) return;
+      _upsertDevice(_pendingScanDevices, device);
+      return;
     }
+    if (state.phase != BlePhase.scanning) return;
+
+    final updated = List<BleScannedDevice>.of(state.devices);
+    _upsertDevice(updated, device);
 
     state = state.copyWith(
       devices: List<BleScannedDevice>.unmodifiable(updated),
     );
   }
 
+  void _upsertDevice(List<BleScannedDevice> list, BleScannedDevice device) {
+    final normalizedDeviceId = _normalizeDeviceId(device.deviceId);
+    final index = list.indexWhere(
+      (d) => _normalizeDeviceId(d.deviceId) == normalizedDeviceId,
+    );
+    if (index >= 0) {
+      list[index] = device;
+    } else {
+      list.add(device);
+    }
+  }
+
   void _onScanError(Object error, int opId) {
-    if (!_canContinue(opId) || state.phase != BlePhase.scanning) return;
+    if (!_canContinue(opId)) return;
+
+    if (state.phase == BlePhase.startingScan) {
+      _pendingScanError ??= _toBleException(error);
+      _pendingScanDevices.clear();
+      unawaited(_cancelScanSubscription());
+      return;
+    }
+    if (state.phase != BlePhase.scanning) return;
 
     final errorOpId = ++_operationId;
     final bleError = _toBleException(error);
@@ -787,10 +1391,17 @@ class BleController extends _$BleController {
     final bleService = ref.read(bleServiceProvider);
     final timeouts = ref.read(bleTimeoutsProvider);
 
-    try {
-      await bleService.stopScan(timeout: timeouts.stopScan);
-    } on Object catch (_) {}
+    final cleanupResult = await _runNativeOp(
+      kind: _NativeOpKind.stopScan,
+      opId: opId,
+      action: bleService.stopScan,
+      timeout: timeouts.stopScan,
+    );
     if (!_canContinue(opId)) return;
+    if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
+      state = state.copyWith(phase: BlePhase.recoveryRequired, error: bleError);
+      return;
+    }
 
     bool nativeScanning;
     try {
@@ -841,15 +1452,23 @@ class BleController extends _$BleController {
       return;
     }
 
+    final disconnectError = BleException(
+      code: event.errorCode ?? BleErrorCode.deviceDisconnected,
+      message: event.errorMessage ?? '',
+    );
+
+    if (state.phase == BlePhase.connecting) {
+      _pendingConnectDisconnectError ??= disconnectError;
+      unawaited(_cancelConnectionSubscription());
+      return;
+    }
+
     _operationId++;
     unawaited(_cancelConnectionSubscription());
     state = state.copyWith(
       phase: BlePhase.idle,
       clearDeviceId: true,
-      error: BleException(
-        code: event.errorCode ?? BleErrorCode.deviceDisconnected,
-        message: event.errorMessage ?? '',
-      ),
+      error: disconnectError,
     );
   }
 

@@ -138,14 +138,35 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 - **同期受付・ロック**: 全ユーザー操作メソッドは最初の `await` より前に `evaluateBleTransition` を呼び、許可時のみ同期的に遷移中フェーズへ更新する。拒否 / noOp 時は `state.error` を上書きせず即結果を返す。
 - **例外を外へ投げない**: 実行時エラーはすべて内部捕捉して `state.error`（`BleException`）に記録する。
 - **権限待ちのタイムアウト除外と順序**: `startScan` / `connect` ともに遷移中フェーズを確保したうえで `ensurePermissions()`（タイムアウトなし）→ `getAvailabilityState(timeout: statusCheck)` →（`connect` で元が `scanning` なら `stopScan`）→ 本体操作の順で実行する。
-- **失敗・タイムアウト時の実機照会と復旧**:
-  - `startScan` / `stopScan` 失敗・タイムアウト時は `isScanning()` を照会して整合を取る（`startScan` 失敗時に実機がスキャン中なら 1 回だけ `stopScan()` 後始末→再確認）。確認不能なら `recoveryRequired`。
-  - `connect` 失敗・タイムアウト時は `getConnectionState(id)` を照会し、`connected` なら成功同期、`disconnected` なら `idle`、`connecting` / `disconnecting` 残存なら 1 回だけ `disconnect()` 後始末→再確認。確認不能なら `recoveryRequired`。
-  - `disconnect` 完了後は必ず `getConnectionState(id)` で実切断を確認し、`connected` 継続なら監視を復元して `connected` + エラー、確認不能なら `recoveryRequired`。
-  - `recover()` は `recoveryRequired` からのみ受理し（`_isRecovering` で二重起動防止）、`isScanning()` と `getConnectionState(id)` を照会・必要に応じて 1 回後始末して `idle` / `scanning` / `connected` へ復帰する（失敗時は `recoveryRequired` 維持）。自動リトライループは持たない。
+- **遷移中イベントの一時バッファ保持**:
+  - `startingScan` 中に届いた検出機器は `_pendingScanDevices` に正規化 ID で重複更新しながら蓄積し、`startScan()` 成功時に `state.devices` へ一括反映、失敗時は破棄する。
+  - `startingScan` 中の `scanStream` エラーは `_pendingScanError` に記録して購読解除・バッファ破棄し、`startScan()` 完了後に必ず停止＋実機確認へ合流させる（`connecting` 中の OS 切断も同様に `_pendingConnectDisconnectError` 経由で `connect()` 完了後に後始末＋`idle` へ合流させる）。
+- **単一 in-flight スロット（`_inFlightOp`）とタイムアウト時の自動後始末＆自動復帰（方式 1）**:
+  - `startScan` / `stopScan` / `connect` / `disconnect` のネイティブ呼び出しはすべて `_runNativeOp()` を通す。`BleService` には `timeout` を渡さず元 `Future` の参照を `_inFlightOp` に保持し、Controller 側の `Timer` でタイムアウト判定する。
+  - **明示的な失敗**（元処理が終了済み）では、従来どおり直後に `isScanning()` / `getConnectionState()` を照会して整合させる（`startScan` 失敗時に実機がスキャン中なら 1 回 `stopScan()`、`connect` 失敗時に中間状態なら 1 回 `disconnect()`、確認不能なら `recoveryRequired`）。
+  - **タイムアウト**（元処理が未完了）では、その瞬間のスナップショットで定常状態（`idle` / `scanning` / `connected`）へ戻さず、**必ず `recoveryRequired` に留めて後続の通常操作をブロックする**。
+  - 保留中の元 `Future` が遅れて完了（settle）すると、共通ハンドラが自動起動して不要な副作用を 1 回だけ後始末（遅れた `startScan` なら `stopScan`、遅れた `connect` なら `disconnect`）し、実機状態を再確認して整合できたら **`state.error`（タイムアウト理由）を保持したまま自動で定常状態へ復帰する**（後始末・確認に失敗した場合やタイムアウトした場合は `recoveryRequired` を維持）。
+  - `recover()` は `recoveryRequired` からのみ受理し（`_isRecovering` で二重起動防止）、未完了の `_inFlightOp` があれば `timeouts.statusCheck` の有限時間だけ待機する。期限内に完了しなければ `recoveryRequired` を維持し、完了すれば同じ共通整合処理で二重後始末なしに `clearError: true` で復帰する。自動リトライループは持たない。
 - **外部イベント・`_operationId` による競合防止**:
-  - ユーザー遷移表を通さない外部イベント専用ハンドラ（`scanStream` エラー時のネイティブ停止＋確認、`connectionChangeStream` エラー時の監視継続、OS 切断時の `idle` 遷移）を持つ。
+  - ユーザー遷移表を通さない外部イベント専用ハンドラ（`scanStream` エラー時の停止＋確認、`connectionChangeStream` エラー時の監視継続、OS 切断時の `idle` 遷移）を持つ。
   - `_operationId` と `_canContinue(opId)` により、古い非同期処理や破棄後のコールバックが新しい状態を上書きしない。
+
+### アーキテクチャ決定理由（なぜ単一状態機械＋単一 in-flight スロット＋方式 1 を採用したか）
+1. **`BlePhase` 1 つだけで 3 つの意味を兼用したときの 2 つの衝突**
+   - BLE 操作では「A: UI 表示・ユーザー操作ロック」「B: OS に渡したネイティブ処理の完了有無（in-flight）」「C: 購読済み Stream イベントの受信可否」が本来別々に存在する。
+   - **衝突 1（A ↔ C）**: `startingScan` ロックをそのまま Stream 受信条件に流用すると、Future 完了より先に届いた検出機器やエラーを破棄してしまう（特に `skipDuplicates: true` では再通知されない）。
+   - **衝突 2（A ↔ B）**: Dart の `Future.timeout()` はネイティブ処理を取り消さないため、元 `Future` の参照を捨てて直後のスナップショットだけで `idle` / `scanning` / `connected` に戻すと、遅延完了した裏の操作が実機とアプリの状態を乖離させ、さらに後続操作と衝突する。
+2. **旧設計（複数キュー・割り込み許可・デッドロック）への逆戻りではない理由**
+   - `_inFlightOp` と `_pendingScanDevices` 等の導入は「状態機械やキューの複数分割」ではなく、**単一の拡張状態機械（EFSM）が直前の処理 1 本の完了有無と遷移中イベントを記憶するための private 変数**にすぎない。
+   - 構造上の不変条件：
+     - 状態機械の所有者は `BleController` **1 つ**、公開フェーズは `BlePhase` 8 値・遷移表は `evaluateBleTransition` **1 つ**のまま。
+     - ユーザー操作 FIFO キューは **0 個**（処理中・`recoveryRequired` 中は同期的に即時拒否し、割り込みや予約を持たない）。
+     - 同時に追跡されるネイティブ操作は **常に最大 1 個（`_inFlightOp` は長さ 1 のスロット）**。
+     - 待ち関係は完全に一方向（ユーザー操作は待たない、遅延完了の後始末は公開入口を通らず `bleService` を直接 1 回呼ぶ、`recover()` の待機も `statusCheck` で有限打ち切り）のため、**循環待ちによるデッドロックは原理的に発生しない**。
+   - `isScanning()` / `getConnectionState()` は「その瞬間のスナップショット」しか返せないため、「裏の未完了操作 B が本当に終わったこと」を追跡して初めて「実機状態の検査結果が確定値である」という前提が成立する。
+3. **遅延完了時の復帰方針として方式 1（自動後始末＋自動復帰）を選んだ理由**
+   - 方式 2（自動後始末のみ、復帰は手動 `recover()` 専用）と比べても、「未完了中は `recoveryRequired` でロックする」「不要な開始・接続を 1 回後始末する」「後始末失敗時は `recoveryRequired` に留める」という安全保証は同一である。
+   - そのうえで、① モバイル実機で起きやすい数秒の一時遅延のたびに手動復旧ボタンを押させずに済むこと、② 停止・切断の遅延完了ではユーザーの意図どおり自動で `idle` に着地できること、③ 自動復帰時も `state.error`（`operationTimeout` / `connectionTimeout`）を保持すれば異常発生の事実は UI へ伝えられること、④ 手動 `recover()` と遅延完了が同じ整合ヘルパー（`_isRecovering` 排他）へ合流するため実装の複雑さも小さいことから方式 1 を採用した。
 
 ---
 
@@ -162,6 +183,5 @@ dart run build_runner build --delete-conflicting-outputs
 - UI 実装・画面連携（`devices_page.dart` の接続、ボタン無効化 UI、権限設定誘導、手動復旧 UI、画面離脱時のスキャン停止フック）
 - 接続中の Bluetooth OFF 連動（`availabilityStream` の常時購読と状態機械の自動同期）
 - 権限取得中の画面離脱・アプリバックグラウンド遷移
-- タイムアウト後の遅延接続イベント・同一 ID 再試行の高度な競合ハンドリング
 - 登録済みデバイスの永続化・再接続フロー
 - iOS / Android / Windows 実機でのタイムアウト値チューニング

@@ -93,10 +93,8 @@ class BleService {
     timeoutErrorCode: BleErrorCode.connectionTimeout,
   );
 
-  Future<void> disconnect(String deviceId, {Duration? timeout}) => _guard(
-    () => UniversalBle.disconnect(deviceId, timeout: timeout),
-    timeout: timeout,
-  );
+  Future<void> disconnect(String deviceId, {Duration? timeout}) =>
+      _guard(() => UniversalBle.disconnect(deviceId), timeout: timeout);
 
   Future<T> _guard<T>(
     Future<T> Function() action, {
