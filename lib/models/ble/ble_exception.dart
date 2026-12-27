@@ -1,18 +1,19 @@
+import 'package:cyberpunk_clock/models/ble/ble_error_code.dart';
 import 'package:flutter/foundation.dart';
 
 @immutable
 class BleException implements Exception {
   const new({required this.code, this.message = ''});
 
-  final String code;
+  final BleErrorCode code;
   final String message;
 
-  String get displayMessage => message.isNotEmpty ? message : code;
+  String get displayMessage => message.isNotEmpty ? message : code.name;
 
   @override
   String toString() => message.isNotEmpty
-      ? 'BleException($code): $message'
-      : 'BleException($code)';
+      ? 'BleException(${code.name}): $message'
+      : 'BleException(${code.name})';
 
   @override
   bool operator ==(Object other) {

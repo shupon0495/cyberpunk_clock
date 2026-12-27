@@ -1,3 +1,4 @@
+import 'package:cyberpunk_clock/models/ble/ble_error_code.dart';
 import 'package:flutter/foundation.dart';
 
 @immutable
@@ -12,7 +13,7 @@ class BleConnectionEvent {
   final String deviceId;
   final bool isConnected;
   final String? errorMessage;
-  final String? errorCode;
+  final BleErrorCode? errorCode;
 
   @override
   bool operator ==(Object other) {
