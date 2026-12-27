@@ -174,15 +174,18 @@ void main() {
       const a = BleTimeouts();
       const b = BleTimeouts();
       const c = BleTimeouts(connect: Duration(seconds: 2));
+      const d = BleTimeouts(scanDuration: Duration(seconds: 15));
 
       expect(a.startScan, const Duration(seconds: 5));
       expect(a.stopScan, const Duration(seconds: 5));
+      expect(a.scanDuration, const Duration(seconds: 30));
       expect(a.connect, const Duration(seconds: 10));
       expect(a.disconnect, const Duration(seconds: 5));
       expect(a.statusCheck, const Duration(seconds: 3));
       expect(a, equals(b));
       expect(a.hashCode, equals(b.hashCode));
       expect(a, isNot(equals(c)));
+      expect(a, isNot(equals(d)));
     });
   });
 }

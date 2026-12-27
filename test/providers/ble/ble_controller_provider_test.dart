@@ -1290,4 +1290,299 @@ void main() {
     await flushAsync();
     expect(fakeService.stopScanCallCount, 0);
   });
+
+  group('scanDuration auto-stop timer', () {
+    const autoStopTimeouts = BleTimeouts(
+      startScan: Duration(milliseconds: 30),
+      stopScan: Duration(milliseconds: 30),
+      scanDuration: Duration(milliseconds: 120),
+      connect: Duration(milliseconds: 30),
+      disconnect: Duration(milliseconds: 30),
+      statusCheck: Duration(milliseconds: 30),
+    );
+
+    late ProviderContainer timerContainer;
+
+    setUp(() {
+      timerContainer = ProviderContainer(
+        overrides: [
+          bleServiceProvider.overrideWithValue(fakeService),
+          bleTimeoutsProvider.overrideWithValue(autoStopTimeouts),
+        ],
+      );
+    });
+
+    tearDown(() {
+      timerContainer.dispose();
+    });
+
+    BleController timerController() =>
+        timerContainer.read(bleControllerProvider.notifier);
+    BleControllerState readTimerState() =>
+        timerContainer.read(bleControllerProvider);
+
+    test('automatically stops scan after scanDuration and transitions to idle '
+        'keeping scanned devices', () async {
+      await timerController().startScan();
+      fakeService.emitScanDevice(
+        const BleScannedDevice(deviceId: 'aa:bb', name: 'KEIKO'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(readTimerState().phase, BlePhase.scanning);
+      expect(readTimerState().devices, hasLength(1));
+
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await flushAsync();
+
+      expect(fakeService.stopScanCallCount, 1);
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(readTimerState().hasScanned, isTrue);
+      expect(readTimerState().devices, hasLength(1));
+      expect(readTimerState().error, isNull);
+    });
+
+    test('cancels auto-stop timer on manual stopScan and does not stop a '
+        'subsequent scan early', () async {
+      await timerController().startScan();
+      await Future<void>.delayed(const Duration(milliseconds: 70));
+
+      await timerController().stopScan();
+      expect(fakeService.stopScanCallCount, 1);
+      expect(readTimerState().phase, BlePhase.idle);
+
+      await timerController().startScan();
+      expect(readTimerState().phase, BlePhase.scanning);
+
+      // 70ms + 65ms = 135ms (> 120ms from first scan,
+      // < 120ms from second scan).
+      await Future<void>.delayed(const Duration(milliseconds: 65));
+      expect(readTimerState().phase, BlePhase.scanning);
+      expect(fakeService.stopScanCallCount, 1);
+
+      // Wait for the second scan's timer to expire.
+      await Future<void>.delayed(const Duration(milliseconds: 110));
+      await flushAsync();
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(fakeService.stopScanCallCount, 2);
+    });
+
+    test(
+      'cancels auto-stop timer when connect is called from scanning',
+      () async {
+        await timerController().startScan();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+
+        await timerController().connect('aa:bb');
+        expect(readTimerState().phase, BlePhase.connected);
+        expect(fakeService.stopScanCallCount, 1);
+
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+        await flushAsync();
+        expect(readTimerState().phase, BlePhase.connected);
+        expect(fakeService.stopScanCallCount, 1);
+      },
+    );
+
+    test('cancels auto-stop timer on scanStream error', () async {
+      await timerController().startScan();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      fakeService.emitScanError(
+        const BleException(
+          code: BleErrorCode.scanFailed,
+          message: 'Stream failed',
+        ),
+      );
+      await flushAsync();
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(fakeService.stopScanCallCount, 1);
+
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await flushAsync();
+      expect(fakeService.stopScanCallCount, 1);
+    });
+
+    test('cancels auto-stop timer on dispose', () async {
+      await timerController().startScan();
+      expect(readTimerState().phase, BlePhase.scanning);
+
+      timerContainer.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await flushAsync();
+
+      expect(fakeService.stopScanCallCount, 0);
+    });
+
+    test('restarts auto-stop timer when returning to scanning from manual '
+        'stopScan failure, pre-connect failure, and recover', () async {
+      // 1. Manual stopScan failure restores scanning -> restarts timer.
+      await timerController().startScan();
+      fakeService
+        ..stopScanError = const BleException(
+          code: BleErrorCode.scanFailed,
+          message: 'Manual stop failed',
+        )
+        ..nativeIsScanning = true;
+      await timerController().stopScan();
+      expect(readTimerState().phase, BlePhase.scanning);
+      expect(fakeService.stopScanCallCount, 1);
+
+      fakeService.stopScanError = null;
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await flushAsync();
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(fakeService.stopScanCallCount, 2);
+
+      // 2. Pre-connect failure restores scanning -> restarts timer.
+      await timerController().startScan();
+      fakeService
+        ..initialAvailability = BleAvailabilityState.poweredOff
+        ..nativeIsScanning = true;
+      await timerController().connect('aa:bb');
+      expect(readTimerState().phase, BlePhase.scanning);
+
+      fakeService.initialAvailability = BleAvailabilityState.poweredOn;
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await flushAsync();
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(fakeService.stopScanCallCount, 3);
+
+      // 3. recover() restores scanning -> restarts timer.
+      await timerController().startScan();
+      fakeService
+        ..stopScanError = const BleException(
+          code: BleErrorCode.scanFailed,
+          message: 'Stop failed',
+        )
+        ..isScanningError = const BleException(
+          code: BleErrorCode.unknown,
+          message: 'Status failed',
+        );
+      await timerController().stopScan();
+      expect(readTimerState().phase, BlePhase.recoveryRequired);
+
+      fakeService
+        ..stopScanError = null
+        ..isScanningError = null
+        ..nativeIsScanning = true;
+      await timerController().recover();
+      expect(readTimerState().phase, BlePhase.scanning);
+
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await flushAsync();
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(fakeService.stopScanCallCount, 5);
+    });
+
+    test(
+      'does not restart auto-stop timer when auto-stop stopScan fails',
+      () async {
+        await timerController().startScan();
+        fakeService
+          ..stopScanError = const BleException(
+            code: BleErrorCode.scanFailed,
+            message: 'Auto stop failed',
+          )
+          ..nativeIsScanning = true;
+
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+        await flushAsync();
+
+        expect(fakeService.stopScanCallCount, 1);
+        expect(readTimerState().phase, BlePhase.scanning);
+        expect(readTimerState().error?.message, 'Auto stop failed');
+
+        // Wait well beyond another scanDuration: must not loop auto-stop.
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await flushAsync();
+        expect(fakeService.stopScanCallCount, 1);
+        expect(readTimerState().phase, BlePhase.scanning);
+      },
+    );
+
+    test('follows recoveryRequired and late auto-recovery when auto-stop '
+        'stopScan times out', () async {
+      await timerController().startScan();
+      final stopCompleter = Completer<void>();
+      fakeService.stopScanCompleter = stopCompleter;
+
+      await Future<void>.delayed(const Duration(milliseconds: 210));
+      await flushAsync();
+
+      expect(fakeService.stopScanCallCount, 1);
+      expect(readTimerState().phase, BlePhase.recoveryRequired);
+      expect(readTimerState().error?.code, BleErrorCode.operationTimeout);
+
+      stopCompleter.complete();
+      await flushAsync();
+
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(readTimerState().error?.code, BleErrorCode.operationTimeout);
+    });
+
+    test(
+      'does not restart auto-stop timer when timed-out auto-stop settles with '
+      'failure and restores scanning',
+      () async {
+        await timerController().startScan();
+        final stopCompleter = Completer<void>();
+        fakeService
+          ..stopScanCompleter = stopCompleter
+          ..stopScanError = const BleException(
+            code: BleErrorCode.scanFailed,
+            message: 'Late auto stop error',
+          )
+          ..nativeIsScanning = true;
+
+        await Future<void>.delayed(const Duration(milliseconds: 210));
+        await flushAsync();
+        expect(readTimerState().phase, BlePhase.recoveryRequired);
+
+        stopCompleter.complete();
+        await flushAsync();
+        expect(readTimerState().phase, BlePhase.scanning);
+        expect(fakeService.stopScanCallCount, 1);
+
+        // Must not loop auto-stop after late failure recovery.
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await flushAsync();
+        expect(fakeService.stopScanCallCount, 1);
+        expect(readTimerState().phase, BlePhase.scanning);
+      },
+    );
+
+    test('does not throw or start timer when listener synchronously disposes '
+        'container on entering scanning', () async {
+      timerContainer.listen(bleControllerProvider, (_, next) {
+        if (next.phase == BlePhase.scanning) {
+          timerContainer.dispose();
+        }
+      });
+
+      await expectLater(timerController().startScan(), completes);
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await flushAsync();
+
+      expect(fakeService.stopScanCallCount, 0);
+    });
+
+    test('does not start stale timer when listener synchronously stops scan on '
+        'entering scanning', () async {
+      timerContainer.listen(bleControllerProvider, (_, next) {
+        if (next.phase == BlePhase.scanning) {
+          unawaited(timerController().stopScan());
+        }
+      });
+
+      await timerController().startScan();
+      await flushAsync();
+
+      expect(readTimerState().phase, BlePhase.idle);
+      expect(fakeService.stopScanCallCount, 1);
+
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await flushAsync();
+      expect(fakeService.stopScanCallCount, 1);
+    });
+  });
 }
