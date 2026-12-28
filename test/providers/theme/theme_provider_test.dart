@@ -63,6 +63,35 @@ class _FakeAppearanceRepository implements AppearanceRepository {
   }
 }
 
+class _PartialFailingSharedPreferences implements SharedPreferences {
+  new({required Map<String, Object> initialValues, required this.failRemoveKey})
+    : _storage = Map<String, Object>.of(initialValues);
+
+  final Map<String, Object> _storage;
+  final String failRemoveKey;
+
+  @override
+  Object? get(String key) => _storage[key];
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    _storage[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> remove(String key) async {
+    if (key == failRemoveKey) {
+      return false;
+    }
+    _storage.remove(key);
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   group('sharedPreferencesProvider', () {
     test('throws UnimplementedError when not overridden', () {
@@ -301,6 +330,99 @@ void main() {
       final result = await future;
       expect(result.isSuccess, isFalse);
       expect(result.error?.code, AppearanceErrorCode.unknown);
+    });
+
+    test(
+      'continues queued updates cleanly after a preceding update fails',
+      () async {
+        final failCompleter = Completer<void>();
+        const initial = Appearance(
+          mode: ThemeMode.light,
+          color: Color(0xff112233),
+          font: AppearanceFont.orbitron,
+        );
+        final repository = _FakeAppearanceRepository(
+          initial: initial,
+          onSaveColor: (_) async {
+            await failCompleter.future;
+            throw const AppearanceException(
+              code: AppearanceErrorCode.persistenceFailed,
+              message: 'color write failed',
+            );
+          },
+        );
+        final container = ProviderContainer(
+          overrides: [
+            appearanceRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(themeControllerProvider.notifier);
+        final failedColorFuture = notifier.setColor(const Color(0xffff0000));
+        final succeededModeFuture = notifier.setMode(ThemeMode.dark);
+
+        failCompleter.complete();
+        final failedResult = await failedColorFuture;
+        final succeededResult = await succeededModeFuture;
+
+        expect(failedResult.isSuccess, isFalse);
+        expect(succeededResult.isSuccess, isTrue);
+        expect(
+          container.read(themeControllerProvider),
+          const AsyncData<Appearance>(
+            Appearance(
+              mode: ThemeMode.dark,
+              color: Color(0xff112233),
+              font: AppearanceFont.orbitron,
+            ),
+          ),
+        );
+      },
+    );
+
+    test('keeps state and storage consistent across invalidate '
+        'after partial reset failure', () async {
+      final prefs = _PartialFailingSharedPreferences(
+        initialValues: {
+          AppearanceRepository.modeKey: 'dark',
+          AppearanceRepository.colorKey: '#123456',
+          AppearanceRepository.fontKey: 'orbitron',
+        },
+        failRemoveKey: AppearanceRepository.colorKey,
+      );
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(container.dispose);
+
+      const expected = Appearance(
+        mode: ThemeMode.dark,
+        color: Color(0xff123456),
+        font: AppearanceFont.orbitron,
+      );
+      expect(
+        container.read(themeControllerProvider),
+        const AsyncData<Appearance>(expected),
+      );
+
+      final result = await container
+          .read(themeControllerProvider.notifier)
+          .reset();
+
+      expect(result.isSuccess, isFalse);
+      expect(result.error?.code, AppearanceErrorCode.persistenceFailed);
+      expect(
+        container.read(themeControllerProvider),
+        const AsyncData<Appearance>(expected),
+      );
+
+      // 再起動・再構築相当の invalidate 後もロールバック済みストレージから同一テーマが復元される
+      container.invalidate(themeControllerProvider);
+      expect(
+        container.read(themeControllerProvider),
+        const AsyncData<Appearance>(expected),
+      );
     });
   });
 }

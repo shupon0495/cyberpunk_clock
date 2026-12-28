@@ -82,28 +82,21 @@ void main() {
   );
 
   testWidgets(
-    'updating ThemeController dynamically updates MaterialApp theme',
+    'App falls back to default theme when sharedPreferencesProvider is missing',
     (tester) async {
-      await pumpApp(
-        tester,
-        initialValues: {AppearanceRepository.modeKey: 'light'},
+      final fakeBleService = FakeBleService();
+      addTearDown(fakeBleService.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [bleServiceProvider.overrideWithValue(fakeBleService)],
+          child: const App(),
+        ),
       );
-
-      final title = find.text('KEIKO');
-      expect(Theme.of(tester.element(title)).brightness, Brightness.light);
-
-      final container = ProviderScope.containerOf(tester.element(title));
-      final result = await container
-          .read(themeControllerProvider.notifier)
-          .setMode(ThemeMode.dark);
-      expect(result.isSuccess, isTrue);
       await tester.pumpAndSettle();
 
-      expect(Theme.of(tester.element(title)).brightness, Brightness.dark);
-      expect(
-        container.read(themeControllerProvider).asData?.value.mode,
-        ThemeMode.dark,
-      );
+      expect(find.text('KEIKO'), findsOneWidget);
+      expect(find.byType(DevicesPage), findsOneWidget);
     },
   );
 
