@@ -35,10 +35,10 @@ Riverpodを利用し、アプリ内の状態を一元管理する。同一の情
 | 管理対象 | Providerの採用方針 | `keepAlive` | 永続化 |
 | --- | --- | --- | --- |
 | アプリの外観設定（`themeControllerProvider`） | AsyncNotifierProvider | `true` | あり |
-| 登録済み機器一覧 | AsyncNotifierProvider | — | あり |
+| 登録済み機器一覧（`registeredDevicesControllerProvider`） | AsyncNotifierProvider | `true` | あり |
 | BLE操作・スキャン・接続・復旧状態（`BleController`） | NotifierProvider（単一状態機械） | `true` | なし |
 | Bluetooth有効状態（`bleAvailabilityProvider`） | StreamProvider | `true` | なし |
-| 現在の接続先の登録情報 | Provider（派生状態） | — | なし |
+| 現在の接続先の登録情報（`connectedRegisteredDeviceProvider`） | Provider（派生状態） | — | なし |
 | バッテリー残量 | StreamProvider | — | なし |
 | 時計本体の設定 | AsyncNotifierProvider | — | なし |
 
