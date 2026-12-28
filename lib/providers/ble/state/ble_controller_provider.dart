@@ -59,8 +59,8 @@ class BleController extends _$BleController {
   _InFlightNativeOp? _inFlightOp;
   Timer? _scanDurationTimer;
   final List<BleScannedDevice> _pendingScanDevices = [];
-  BleException? _pendingScanError;
-  BleException? _pendingConnectDisconnectError;
+  BleException? _pendingScanError; // OS側のBluetooth APIを読んだ後にエラーが来るパターンを補足する
+  BleException? _pendingConnectDisconnectError; //
   int _operationId = 0; // 非同期処理が最新の動作を上書きしないための識別ID
   bool _isRecovering = false;
 
@@ -597,6 +597,7 @@ class BleController extends _$BleController {
     }
   }
 
+  // BLEの動作にタイムアウト監視とタイムアウト後の後処理を追加するラッパー
   Future<_NativeOpResult> _runNativeOp({
     required _NativeOpKind kind,
     required int opId,
@@ -676,6 +677,7 @@ class BleController extends _$BleController {
     return completion.future;
   }
 
+  // タイムアウト後の後処理の窓口で、後処理が実行されていないかを確認してから後処理を実行する関数に渡す
   Future<void> _onLateNativeOpSettled(_InFlightNativeOp tracked) async {
     if (identical(_inFlightOp, tracked)) {
       _inFlightOp = null;
@@ -696,6 +698,7 @@ class BleController extends _$BleController {
     }
   }
 
+  // 実際に後処理をする関数
   Future<void> _reconcileSettledOp({
     required int opId,
     required _InFlightNativeOp tracked,
