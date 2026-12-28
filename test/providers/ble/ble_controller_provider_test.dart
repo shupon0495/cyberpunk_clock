@@ -1750,10 +1750,8 @@ void main() {
       },
     );
 
-    test(
-      'merges poweredOff arriving during stoppingScan and disconnecting '
-      'failure into idle without native status check',
-      () async {
+    test('merges poweredOff arriving during stoppingScan and disconnecting '
+        'failure into idle without native status check', () async {
       await container.read(bleAvailabilityProvider.future);
 
       // stoppingScan + failure + poweredOff -> idle (no isScanning call).
