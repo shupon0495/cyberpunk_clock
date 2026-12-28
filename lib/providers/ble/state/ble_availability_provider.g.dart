@@ -26,9 +26,9 @@ final class BleAvailabilityProvider
     : super(
         from: null,
         argument: null,
-        retry: null,
+        retry: _noRetry,
         name: r'bleAvailabilityProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -48,4 +48,4 @@ final class BleAvailabilityProvider
   }
 }
 
-String _$bleAvailabilityHash() => r'a863318068b31c635d6c619b6960a93eacc06484';
+String _$bleAvailabilityHash() => r'2ba5d2e018c455d8e049d6d8047792b3c3f985e5';
