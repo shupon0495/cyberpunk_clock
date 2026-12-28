@@ -16,7 +16,8 @@ BLE通信を利用し、時計本体の状態確認・設定変更・接続機�
 - 登録済み機器への再接続
 #### 時計本体の管理
 - 接続状態の確認
-- バッテリー残量の取得
+- バッテリー残量の取得（Bluetooth SIG 標準 Battery Service）
+- デバイス情報の取得（Bluetooth SIG 標準 Device Information Service）
 - 時計本体の設定取得・変更
 - その他の機能は今後追記する
 ### アプリ設定
@@ -39,7 +40,8 @@ Riverpodを利用し、アプリ内の状態を一元管理する。同一の情
 | BLE操作・スキャン・接続・復旧状態（`BleController`） | NotifierProvider（単一状態機械） | `true` | なし |
 | Bluetooth有効状態（`bleAvailabilityProvider`） | StreamProvider | `true` | なし |
 | 現在の接続先の登録情報（`connectedRegisteredDeviceProvider`） | Provider（派生状態） | — | なし |
-| バッテリー残量 | StreamProvider | — | なし |
+| バッテリー残量（`bleBatteryLevelProvider`） | StreamProvider | `false` | なし |
+| デバイス情報（`bleDeviceInfoProvider`） | FutureProvider | `false` | なし |
 | 時計本体の設定 | AsyncNotifierProvider | — | なし |
 
 BLEのスキャン・接続・切断・復旧は単一の `BleController`（`bleControllerProvider`）で状態遷移表に基づき一元管理する。詳細は [ble_architecture.md](ble_architecture.md) を参照。
@@ -77,7 +79,7 @@ lib/
 - 他の状態から算出できる情報は派生Providerを利用する。
 - 各ディレクトリは必要に応じて機能単位で細分化する。
 ## 9. 今後の検討事項
-- BLE通信プロトコル・Characteristicの定義
+- 時計固有のカスタム BLE 通信プロトコル・Characteristic の定義（Bluetooth SIG 標準の Battery / Device Information および汎用 GATT 基盤の設計は [ble_architecture.md](ble_architecture.md) を参照）
 - デバイスの識別方法・再接続方法（OSごとのDevice ID形式やBLE挙動の差異を含む）
 - 権限取得中の画面離脱・アプリバックグラウンド遷移
 - 登録済みデバイスの永続化・再接続フロー
