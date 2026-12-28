@@ -17,19 +17,29 @@ lib/
 ├── widgets/
 │
 ├── providers/
-│   ├── theme_provider.dart
-│   └── ble/
+│   ├── di/
+│   │   └── shared_preferences_provider.dart
+│   ├── ble/
+│   │   ├── di/
+│   │   ├── state/
+│   │   └── derived/
+│   └── theme/
 │       ├── di/
-│       ├── state/
-│       └── derived/
+│       │   └── appearance_repository_provider.dart
+│       └── state/
+│           └── theme_provider.dart
 │
 ├── repositories/
+│   └── theme/
+│       └── appearance_repository.dart
 │
 ├── services/
 │   └── ble_service.dart
 │
 └── models/
-    └── ble/
+    ├── ble/
+    └── theme/
+        └── appearance.dart
 ```
 
 |ディレクトリ|役割|

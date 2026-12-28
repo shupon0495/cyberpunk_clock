@@ -1,19 +1,18 @@
+import 'package:cyberpunk_clock/models/theme/appearance.dart';
 import 'package:cyberpunk_clock/providers/ble/state/ble_controller_provider.dart';
+import 'package:cyberpunk_clock/providers/theme/state/theme_provider.dart';
 import 'package:cyberpunk_clock/router/app_router.dart';
-import 'package:cyberpunk_clock/settings/appearance.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class App extends ConsumerWidget {
-  const new({required this.preferences, super.key});
-
-  final SharedPreferences preferences;
+  const new({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(bleControllerProvider, (_, _) {});
-    final appearance = Appearance.load(preferences);
+    final appearance =
+        ref.watch(themeControllerProvider).asData?.value ?? const Appearance();
     return MaterialApp.router(
       title: 'KEIKO',
       debugShowCheckedModeBanner: false,
