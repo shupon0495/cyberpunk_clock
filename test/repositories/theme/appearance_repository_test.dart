@@ -6,31 +6,54 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _FailingSharedPreferences implements SharedPreferences {
   new({
+    Map<String, Object>? initialValues,
     this.setStringResult = true,
     this.removeResult = true,
     this.throwOnSetString = false,
     this.throwOnRemove = false,
-  });
+    this.failRemoveKeys = const {},
+  }) : _storage = Map<String, Object>.of(initialValues ?? const {});
 
+  final Map<String, Object> _storage;
   final bool setStringResult;
   final bool removeResult;
   final bool throwOnSetString;
   final bool throwOnRemove;
+  final Set<String> failRemoveKeys;
+
+  @override
+  Object? get(String key) => _storage[key];
 
   @override
   Future<bool> setString(String key, String value) async {
     if (throwOnSetString) {
       throw StateError('storage error');
     }
-    return setStringResult;
+    if (!setStringResult) {
+      return false;
+    }
+    _storage[key] = value;
+    return true;
   }
 
   @override
   Future<bool> remove(String key) async {
-    if (throwOnRemove) {
-      throw StateError('remove error');
+    if (failRemoveKeys.contains(key)) {
+      if (throwOnRemove) {
+        throw StateError('remove error for $key');
+      }
+      return false;
     }
-    return removeResult;
+    if (failRemoveKeys.isEmpty) {
+      if (throwOnRemove) {
+        throw StateError('remove error');
+      }
+      if (!removeResult) {
+        return false;
+      }
+    }
+    _storage.remove(key);
+    return true;
   }
 
   @override
@@ -195,6 +218,76 @@ void main() {
               'code',
               AppearanceErrorCode.persistenceFailed,
             ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'rolls back previously removed keys when reset fails partway through',
+      () async {
+        final prefs = _FailingSharedPreferences(
+          initialValues: {
+            AppearanceRepository.modeKey: 'dark',
+            AppearanceRepository.colorKey: '#123456',
+            AppearanceRepository.fontKey: 'orbitron',
+          },
+          failRemoveKeys: {AppearanceRepository.colorKey},
+        );
+        final repository = AppearanceRepository(prefs);
+
+        await expectLater(
+          repository.reset(),
+          throwsA(
+            isA<AppearanceException>().having(
+              (e) => e.code,
+              'code',
+              AppearanceErrorCode.persistenceFailed,
+            ),
+          ),
+        );
+
+        expect(prefs.get(AppearanceRepository.modeKey), 'dark');
+        expect(prefs.get(AppearanceRepository.colorKey), '#123456');
+        expect(prefs.get(AppearanceRepository.fontKey), 'orbitron');
+        expect(
+          repository.load(),
+          const Appearance(
+            mode: ThemeMode.dark,
+            color: Color(0xff123456),
+            font: AppearanceFont.orbitron,
+          ),
+        );
+      },
+    );
+
+    test(
+      'preserves original AppearanceException even if rollback write fails',
+      () async {
+        final prefs = _FailingSharedPreferences(
+          initialValues: {
+            AppearanceRepository.modeKey: 'dark',
+            AppearanceRepository.colorKey: '#123456',
+          },
+          failRemoveKeys: {AppearanceRepository.colorKey},
+          throwOnSetString: true,
+        );
+        final repository = AppearanceRepository(prefs);
+
+        await expectLater(
+          repository.reset(),
+          throwsA(
+            isA<AppearanceException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  AppearanceErrorCode.persistenceFailed,
+                )
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains(AppearanceRepository.colorKey),
+                ),
           ),
         );
       },

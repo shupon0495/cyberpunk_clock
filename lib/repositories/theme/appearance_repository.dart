@@ -9,6 +9,7 @@ class AppearanceRepository {
   static const modeKey = 'appearance.mode';
   static const colorKey = 'appearance.color';
   static const fontKey = 'appearance.font';
+  static const List<String> _keys = [modeKey, colorKey, fontKey];
 
   final SharedPreferences _preferences;
 
@@ -36,9 +37,33 @@ class AppearanceRepository {
   Future<void> saveFont(AppearanceFont font) => _saveString(fontKey, font.name);
 
   Future<void> reset() async {
-    await _removeKey(modeKey);
-    await _removeKey(colorKey);
-    await _removeKey(fontKey);
+    final backup = <String, String>{};
+    for (final key in _keys) {
+      final value = _readString(key);
+      if (value != null) {
+        backup[key] = value;
+      }
+    }
+
+    final removedKeys = <String>[];
+    try {
+      for (final key in _keys) {
+        await _removeKey(key);
+        removedKeys.add(key);
+      }
+    } on AppearanceException {
+      for (final key in removedKeys) {
+        final previousValue = backup[key];
+        if (previousValue != null) {
+          try {
+            await _preferences.setString(key, previousValue);
+          } on Object {
+            // ロールバック失敗時は元の削除失敗エラーを優先する
+          }
+        }
+      }
+      rethrow;
+    }
   }
 
   String? _readString(String key) {
