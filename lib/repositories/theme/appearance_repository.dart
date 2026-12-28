@@ -18,6 +18,7 @@ class AppearanceRepository {
     final rawColor = _readString(colorKey);
     final rawFont = _readString(fontKey);
 
+    // 規定値を決めて、変更時の復元もできなかった場合には規定値を使うための書き方
     return Appearance(
       mode: ThemeMode.values.asNameMap()[rawMode?.trim()] ?? ThemeMode.system,
       color: rawColor != null
@@ -38,6 +39,7 @@ class AppearanceRepository {
 
   Future<void> reset() async {
     final backup = <String, String>{};
+    // 存在しているかつ、有効なString型のデータが入っているならロールバック用に保持する
     for (final key in _keys) {
       final value = _readString(key);
       if (value != null) {
@@ -52,12 +54,15 @@ class AppearanceRepository {
         removedKeys.add(key);
       }
     } on AppearanceException {
+      // 例外が発生した時はここでロールバックする
+      // ロールバック自体の失敗を握りつぶすことで2個目以降のキーの復元も行える
       for (final key in removedKeys) {
         final previousValue = backup[key];
         if (previousValue != null) {
           try {
             await _preferences.setString(key, previousValue);
           } on Object {
+            // ロールバックに失敗した時はここに来る
             // ロールバック失敗時は元の削除失敗エラーを優先する
           }
         }

@@ -11,6 +11,7 @@ part 'theme_provider.g.dart';
 @Riverpod(keepAlive: true)
 // テーマに関する変更を受け付ける窓口
 class ThemeController extends _$ThemeController {
+  // _enqueueUpdateで使用し、初期状態で完了した札があるようにする
   Future<void> _pendingOperation = Future<void>.value();
 
   @override
@@ -42,16 +43,19 @@ class ThemeController extends _$ThemeController {
     nextState: (_) => const Appearance(),
   );
 
+  // 実際に来た変更の依頼を処理する場所
+  // 複数の変更が来た場合には順番待ちをさせる
   Future<AppearanceUpdateResult> _enqueueUpdate({
     required Future<void> Function(AppearanceRepository repository) persist,
     required Appearance Function(Appearance current) nextState,
   }) async {
-    final previous = _pendingOperation;
-    final completer = Completer<void>();
-    _pendingOperation = completer.future;
+    final previous = _pendingOperation; // 前の処理の完了を受け取るための札
+    final completer = Completer<void>(); // Completerは終了時点を決められるFutureのこと
+    _pendingOperation = completer.future; // 自分の存在を札にして、置いておく
 
     try {
       await previous;
+      // 最初にThemeControllerが破棄されていないかを確認する
       if (!ref.mounted) {
         return const AppearanceUpdateResult.failure(
           AppearanceException(
@@ -65,6 +69,7 @@ class ThemeController extends _$ThemeController {
       final current = state.asData?.value ?? repository.load();
       await persist(repository);
 
+      // 終了時にもThemeControllerが存在しているかを確認する
       if (!ref.mounted) {
         return const AppearanceUpdateResult.failure(
           AppearanceException(
@@ -74,6 +79,7 @@ class ThemeController extends _$ThemeController {
         );
       }
 
+      // 実際にここでproviderの状態を変える
       state = AsyncData(nextState(current));
       return const AppearanceUpdateResult.success();
     } on AppearanceException catch (error) {

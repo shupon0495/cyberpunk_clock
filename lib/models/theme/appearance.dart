@@ -81,6 +81,7 @@ class Appearance {
 
   String get hexColor => formatHexColor(color);
 
+  // 透明を含む色を不透明に変換する
   static Color normalizeColor(Color color) {
     return Color(0xff000000 | (color.toARGB32() & 0xffffff));
   }
