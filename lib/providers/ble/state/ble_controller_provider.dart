@@ -11,6 +11,7 @@ import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/models/ble/ble_transition.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_timeouts_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/ble_availability_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'ble_controller_provider.g.dart';
@@ -61,11 +62,16 @@ class BleController extends _$BleController {
   final List<BleScannedDevice> _pendingScanDevices = [];
   BleException? _pendingScanError; // OS側のBluetooth APIを読んだ後にエラーが来るパターンを補足する
   BleException? _pendingConnectDisconnectError; //
+  BleException? _pendingAvailabilityError;
   int _operationId = 0; // 非同期処理が最新の動作を上書きしないための識別ID
   bool _isRecovering = false;
 
   @override
   BleControllerState build() {
+    ref.listen<AsyncValue<BleAvailabilityState>>(
+      bleAvailabilityProvider,
+      (_, next) => _onAvailabilityChanged(next),
+    );
     ref.onDispose(() {
       _operationId++;
       _isRecovering = false;
@@ -77,6 +83,7 @@ class BleController extends _$BleController {
       _pendingScanDevices.clear();
       _pendingScanError = null;
       _pendingConnectDisconnectError = null;
+      _pendingAvailabilityError = null;
       unawaited(_scanSubscription?.cancel());
       _scanSubscription = null;
       unawaited(_connectionSubscription?.cancel());
@@ -115,6 +122,7 @@ class BleController extends _$BleController {
     final opId = ++_operationId;
     _pendingScanDevices.clear();
     _pendingScanError = null;
+    _pendingAvailabilityError = null;
     _setState(
       state.copyWith(
         phase: BlePhase.startingScan,
@@ -131,12 +139,23 @@ class BleController extends _$BleController {
     } on Object catch (error) {
       if (_canContinue(opId)) {
         _setState(
-          state.copyWith(phase: BlePhase.idle, error: _toBleException(error)),
+          state.copyWith(
+            phase: BlePhase.idle,
+            error: _takePendingAvailabilityError() ?? _toBleException(error),
+          ),
         );
       }
       return decision;
     }
     if (!_canContinue(opId)) return decision;
+
+    final postPermAvailabilityError = _takePendingAvailabilityError();
+    if (postPermAvailabilityError != null) {
+      _setState(
+        state.copyWith(phase: BlePhase.idle, error: postPermAvailabilityError),
+      );
+      return decision;
+    }
 
     BleAvailabilityState availability;
     try {
@@ -146,21 +165,29 @@ class BleController extends _$BleController {
     } on Object catch (error) {
       if (_canContinue(opId)) {
         _setState(
-          state.copyWith(phase: BlePhase.idle, error: _toBleException(error)),
+          state.copyWith(
+            phase: BlePhase.idle,
+            error: _takePendingAvailabilityError() ?? _toBleException(error),
+          ),
         );
       }
       return decision;
     }
     if (!_canContinue(opId)) return decision;
 
+    final postCheckAvailabilityError = _takePendingAvailabilityError();
+    if (postCheckAvailabilityError != null) {
+      _setState(
+        state.copyWith(phase: BlePhase.idle, error: postCheckAvailabilityError),
+      );
+      return decision;
+    }
+
     if (availability != BleAvailabilityState.poweredOn) {
       _setState(
         state.copyWith(
           phase: BlePhase.idle,
-          error: BleException(
-            code: BleErrorCode.bluetoothUnavailable,
-            message: 'Bluetooth is not powered on (${availability.name}).',
-          ),
+          error: _availabilityException(availability),
         ),
       );
       return decision;
@@ -168,6 +195,14 @@ class BleController extends _$BleController {
 
     await _cancelScanSubscription();
     if (!_canContinue(opId)) return decision;
+
+    final preStartAvailabilityError = _takePendingAvailabilityError();
+    if (preStartAvailabilityError != null) {
+      _setState(
+        state.copyWith(phase: BlePhase.idle, error: preStartAvailabilityError),
+      );
+      return decision;
+    }
 
     _subscribeScanStream(opId);
 
@@ -184,7 +219,10 @@ class BleController extends _$BleController {
 
     switch (result.outcome) {
       case _NativeOpOutcome.timedOut:
-        final error = _pendingScanError ?? result.error!;
+        final error =
+            _takePendingAvailabilityError() ??
+            _pendingScanError ??
+            result.error!;
         _pendingScanError = null;
         _pendingScanDevices.clear();
         await _cancelScanSubscription();
@@ -195,14 +233,35 @@ class BleController extends _$BleController {
         }
         return decision;
       case _NativeOpOutcome.failed:
+        final availabilityError = _takePendingAvailabilityError();
         final error = _pendingScanError ?? result.error!;
         _pendingScanError = null;
         _pendingScanDevices.clear();
+        if (availabilityError != null) {
+          await _cancelScanSubscription();
+          if (_canContinue(opId)) {
+            _setState(
+              state.copyWith(phase: BlePhase.idle, error: availabilityError),
+            );
+          }
+          return decision;
+        }
         await _reconcileAfterStartScanFailure(opId, error);
         return decision;
       case _NativeOpOutcome.succeeded:
+        final availabilityError = _takePendingAvailabilityError();
         final streamError = _pendingScanError;
         _pendingScanError = null;
+        if (availabilityError != null) {
+          _pendingScanDevices.clear();
+          await _cancelScanSubscription();
+          if (_canContinue(opId)) {
+            _setState(
+              state.copyWith(phase: BlePhase.idle, error: availabilityError),
+            );
+          }
+          return decision;
+        }
         if (streamError != null) {
           _pendingScanDevices.clear();
           await _reconcileAfterStartScanFailure(opId, streamError);
@@ -237,6 +296,7 @@ class BleController extends _$BleController {
     }
 
     final opId = ++_operationId;
+    _pendingAvailabilityError = null;
     _setState(state.copyWith(phase: BlePhase.stoppingScan, clearError: true));
 
     final bleService = ref.read(bleServiceProvider);
@@ -257,15 +317,26 @@ class BleController extends _$BleController {
     switch (result.outcome) {
       case _NativeOpOutcome.timedOut:
         _setState(
-          state.copyWith(phase: BlePhase.recoveryRequired, error: result.error),
+          state.copyWith(
+            phase: BlePhase.recoveryRequired,
+            error: _takePendingAvailabilityError() ?? result.error,
+          ),
         );
       case _NativeOpOutcome.failed:
-        await _reconcileAfterStopScanFailure(
-          opId,
-          result.error!,
-          startScanTimer: !isAutoStop,
-        );
+        final availabilityError = _takePendingAvailabilityError();
+        if (availabilityError != null) {
+          _setState(
+            state.copyWith(phase: BlePhase.idle, error: availabilityError),
+          );
+        } else {
+          await _reconcileAfterStopScanFailure(
+            opId,
+            result.error!,
+            startScanTimer: !isAutoStop,
+          );
+        }
       case _NativeOpOutcome.succeeded:
+        _pendingAvailabilityError = null;
         _setState(state.copyWith(phase: BlePhase.idle, clearError: true));
     }
 
@@ -286,6 +357,7 @@ class BleController extends _$BleController {
     final wasScanning = state.phase == BlePhase.scanning;
     final opId = ++_operationId;
     _pendingConnectDisconnectError = null;
+    _pendingAvailabilityError = null;
     _setState(
       state.copyWith(
         phase: BlePhase.connecting,
@@ -300,10 +372,39 @@ class BleController extends _$BleController {
     try {
       await bleService.ensurePermissions();
     } on Object catch (error) {
+      final availabilityError = _takePendingAvailabilityError();
+      if (availabilityError != null) {
+        await _cancelScanSubscription();
+        if (_canContinue(opId)) {
+          _setState(
+            state.copyWith(
+              phase: BlePhase.idle,
+              clearDeviceId: true,
+              error: availabilityError,
+            ),
+          );
+        }
+        return decision;
+      }
       await _handlePreConnectFailure(opId, wasScanning, _toBleException(error));
       return decision;
     }
     if (!_canContinue(opId)) return decision;
+
+    final postPermAvailabilityError = _takePendingAvailabilityError();
+    if (postPermAvailabilityError != null) {
+      await _cancelScanSubscription();
+      if (_canContinue(opId)) {
+        _setState(
+          state.copyWith(
+            phase: BlePhase.idle,
+            clearDeviceId: true,
+            error: postPermAvailabilityError,
+          ),
+        );
+      }
+      return decision;
+    }
 
     BleAvailabilityState availability;
     try {
@@ -311,19 +412,45 @@ class BleController extends _$BleController {
         timeout: timeouts.statusCheck,
       );
     } on Object catch (error) {
+      final availabilityError = _takePendingAvailabilityError();
+      if (availabilityError != null) {
+        await _cancelScanSubscription();
+        if (_canContinue(opId)) {
+          _setState(
+            state.copyWith(
+              phase: BlePhase.idle,
+              clearDeviceId: true,
+              error: availabilityError,
+            ),
+          );
+        }
+        return decision;
+      }
       await _handlePreConnectFailure(opId, wasScanning, _toBleException(error));
       return decision;
     }
     if (!_canContinue(opId)) return decision;
 
+    final postCheckAvailabilityError = _takePendingAvailabilityError();
+    if (postCheckAvailabilityError != null) {
+      await _cancelScanSubscription();
+      if (_canContinue(opId)) {
+        _setState(
+          state.copyWith(
+            phase: BlePhase.idle,
+            clearDeviceId: true,
+            error: postCheckAvailabilityError,
+          ),
+        );
+      }
+      return decision;
+    }
+
     if (availability != BleAvailabilityState.poweredOn) {
       await _handlePreConnectFailure(
         opId,
         wasScanning,
-        BleException(
-          code: BleErrorCode.bluetoothUnavailable,
-          message: 'Bluetooth is not powered on (${availability.name}).',
-        ),
+        _availabilityException(availability),
       );
       return decision;
     }
@@ -345,7 +472,18 @@ class BleController extends _$BleController {
           state.copyWith(
             phase: BlePhase.recoveryRequired,
             clearDeviceId: true,
-            error: stopResult.error,
+            error: _takePendingAvailabilityError() ?? stopResult.error,
+          ),
+        );
+        return decision;
+      }
+      final postStopAvailabilityError = _takePendingAvailabilityError();
+      if (postStopAvailabilityError != null) {
+        _setState(
+          state.copyWith(
+            phase: BlePhase.idle,
+            clearDeviceId: true,
+            error: postStopAvailabilityError,
           ),
         );
         return decision;
@@ -358,6 +496,18 @@ class BleController extends _$BleController {
 
     await _cancelConnectionSubscription();
     if (!_canContinue(opId)) return decision;
+
+    final preConnectAvailabilityError = _takePendingAvailabilityError();
+    if (preConnectAvailabilityError != null) {
+      _setState(
+        state.copyWith(
+          phase: BlePhase.idle,
+          clearDeviceId: true,
+          error: preConnectAvailabilityError,
+        ),
+      );
+      return decision;
+    }
 
     _subscribeConnectionChanges(normalizedId, opId);
 
@@ -373,7 +523,10 @@ class BleController extends _$BleController {
 
     switch (result.outcome) {
       case _NativeOpOutcome.timedOut:
-        final error = _pendingConnectDisconnectError ?? result.error!;
+        final error =
+            _takePendingAvailabilityError() ??
+            _pendingConnectDisconnectError ??
+            result.error!;
         _pendingConnectDisconnectError = null;
         await _cancelConnectionSubscription();
         if (_canContinue(opId)) {
@@ -387,8 +540,22 @@ class BleController extends _$BleController {
         }
         return decision;
       case _NativeOpOutcome.failed:
+        final availabilityError = _takePendingAvailabilityError();
         final disconnectError = _pendingConnectDisconnectError;
         _pendingConnectDisconnectError = null;
+        if (availabilityError != null) {
+          await _cancelConnectionSubscription();
+          if (_canContinue(opId)) {
+            _setState(
+              state.copyWith(
+                phase: BlePhase.idle,
+                clearDeviceId: true,
+                error: availabilityError,
+              ),
+            );
+          }
+          return decision;
+        }
         if (disconnectError != null) {
           await _cleanupAfterLateConnectDisconnect(
             opId,
@@ -400,8 +567,22 @@ class BleController extends _$BleController {
         await _reconcileAfterConnectFailure(opId, normalizedId, result.error!);
         return decision;
       case _NativeOpOutcome.succeeded:
+        final availabilityError = _takePendingAvailabilityError();
         final disconnectError = _pendingConnectDisconnectError;
         _pendingConnectDisconnectError = null;
+        if (availabilityError != null) {
+          await _cancelConnectionSubscription();
+          if (_canContinue(opId)) {
+            _setState(
+              state.copyWith(
+                phase: BlePhase.idle,
+                clearDeviceId: true,
+                error: availabilityError,
+              ),
+            );
+          }
+          return decision;
+        }
         if (disconnectError != null) {
           await _cleanupAfterLateConnectDisconnect(
             opId,
@@ -436,6 +617,7 @@ class BleController extends _$BleController {
     }
 
     final opId = ++_operationId;
+    _pendingAvailabilityError = null;
     _setState(state.copyWith(phase: BlePhase.disconnecting, clearError: true));
 
     final bleService = ref.read(bleServiceProvider);
@@ -458,7 +640,22 @@ class BleController extends _$BleController {
         state.copyWith(
           phase: BlePhase.recoveryRequired,
           deviceId: targetId,
-          error: result.error,
+          error: _takePendingAvailabilityError() ?? result.error,
+        ),
+      );
+      return decision;
+    }
+
+    final availabilityError = _takePendingAvailabilityError();
+    if (availabilityError != null) {
+      _setState(
+        state.copyWith(
+          phase: BlePhase.idle,
+          clearDeviceId: true,
+          error: result.outcome == _NativeOpOutcome.succeeded
+              ? null
+              : availabilityError,
+          clearError: result.outcome == _NativeOpOutcome.succeeded,
         ),
       );
       return decision;
@@ -1512,6 +1709,7 @@ class BleController extends _$BleController {
     if (state.phase != BlePhase.scanning) return;
 
     final errorOpId = ++_operationId;
+    _pendingAvailabilityError = null;
     final bleError = _toBleException(error);
     unawaited(_cancelScanSubscription());
     _setState(state.copyWith(phase: BlePhase.stoppingScan, error: bleError));
@@ -1534,8 +1732,17 @@ class BleController extends _$BleController {
     if (!_canContinue(opId)) return;
     if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
       _setState(
-        state.copyWith(phase: BlePhase.recoveryRequired, error: bleError),
+        state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          error: _takePendingAvailabilityError() ?? bleError,
+        ),
       );
+      return;
+    }
+
+    final availabilityError = _takePendingAvailabilityError();
+    if (availabilityError != null) {
+      _setState(state.copyWith(phase: BlePhase.idle, error: availabilityError));
       return;
     }
 
@@ -1619,6 +1826,75 @@ class BleController extends _$BleController {
     }
 
     _setState(state.copyWith(error: _toBleException(error)));
+  }
+
+  void _onAvailabilityChanged(AsyncValue<BleAvailabilityState> next) {
+    if (!ref.mounted) return;
+    if (next is! AsyncData<BleAvailabilityState>) return;
+
+    final availability = next.value;
+    if (!_isUnavailableTrigger(availability)) return;
+
+    final error = _availabilityException(availability);
+    switch (state.phase) {
+      case BlePhase.idle:
+      case BlePhase.recoveryRequired:
+        return;
+      case BlePhase.scanning:
+        _operationId++;
+        unawaited(_cancelScanSubscription());
+        _setState(state.copyWith(phase: BlePhase.idle, error: error));
+      case BlePhase.connected:
+        _operationId++;
+        unawaited(_cancelConnectionSubscription());
+        _setState(
+          state.copyWith(
+            phase: BlePhase.idle,
+            clearDeviceId: true,
+            error: error,
+          ),
+        );
+      case BlePhase.startingScan:
+        _pendingAvailabilityError ??= error;
+        _pendingScanDevices.clear();
+        unawaited(_cancelScanSubscription());
+      case BlePhase.connecting:
+        _pendingAvailabilityError ??= error;
+        unawaited(_cancelScanSubscription());
+        unawaited(_cancelConnectionSubscription());
+      case BlePhase.stoppingScan:
+      case BlePhase.disconnecting:
+        _pendingAvailabilityError ??= error;
+    }
+  }
+
+  bool _isUnavailableTrigger(BleAvailabilityState availability) {
+    return switch (availability) {
+      BleAvailabilityState.poweredOff ||
+      BleAvailabilityState.unauthorized ||
+      BleAvailabilityState.unsupported ||
+      BleAvailabilityState.resetting => true,
+      BleAvailabilityState.poweredOn || BleAvailabilityState.unknown => false,
+    };
+  }
+
+  BleException _availabilityException(BleAvailabilityState availability) {
+    if (availability == BleAvailabilityState.unauthorized) {
+      return const BleException(
+        code: BleErrorCode.permissionDenied,
+        message: 'Bluetooth permission is not granted (unauthorized).',
+      );
+    }
+    return BleException(
+      code: BleErrorCode.bluetoothUnavailable,
+      message: 'Bluetooth is not powered on (${availability.name}).',
+    );
+  }
+
+  BleException? _takePendingAvailabilityError() {
+    final error = _pendingAvailabilityError;
+    _pendingAvailabilityError = null;
+    return error;
   }
 
   void _setState(BleControllerState next, {int? scanTimerOpId}) {
