@@ -1,3 +1,4 @@
+import 'package:cyberpunk_clock/providers/ble/state/ble_controller_provider.dart';
 import 'package:cyberpunk_clock/router/app_router.dart';
 import 'package:cyberpunk_clock/settings/appearance.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ class App extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(bleControllerProvider, (_, _) {});
     final appearance = Appearance.load(preferences);
     return MaterialApp.router(
       title: 'KEIKO',

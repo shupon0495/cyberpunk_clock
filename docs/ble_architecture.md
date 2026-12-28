@@ -155,7 +155,9 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
   - 自動停止由来の `stopScan()` が失敗またはタイムアウト後の遅延失敗で `BlePhase.scanning` に復帰した場合は、無限自動リトライループを防ぐためタイマーを再始動しない。
   - 状態更新ヘルパー `_setState()` が `phase != BlePhase.scanning` への遷移時に自動でタイマーをキャンセルし、`ref.onDispose()` でも確実にキャンセルする（`scanning` 中のデバイス追加や拒否・noOp 操作ではキャンセルしない）。
 - **Bluetooth 有効状態（`bleAvailabilityProvider`）との一方向連動**:
-  - 観測層（`bleAvailabilityProvider`, `keepAlive: true`）と操作層（`BleController`）の責務を分離し、`BleController.build()` から `ref.listen(bleAvailabilityProvider, ...)` で一方向購読する。初回取得が `timeouts.statusCheck` でタイムアウトした場合は `AsyncError(BleException(operationTimeout))` となり、UI 側から `ref.invalidate(bleAvailabilityProvider)` で再取得・再購読できる。
+  - 観測層（`bleAvailabilityProvider`, `keepAlive: true`）と操作層（`BleController`）の責務を分離し、`BleController.build()` から `ref.listen(bleAvailabilityProvider, ...)` で一方向購読する。さらに、Riverpod 3 の自動 Pause によって画面遷移中に購読が休止しないよう、常駐ルートである `lib/app.dart`（`App.build`）で `ref.listen(bleControllerProvider, (_, _) {});` を行う。
+  - `bleAvailabilityProvider` は `StreamController` を用いて初回 `getAvailabilityState(timeout: timeouts.statusCheck)` を呼ぶ**前に** `availabilityStream` の購読を開始し、初回取得待ち中に届いた新イベントを取りこぼさず優先送出する。初回取得がタイムアウト等で失敗した場合は `AsyncError(BleException(operationTimeout))` となり、`ref.invalidate(bleAvailabilityProvider)` で再取得・再購読できる。
+  - `BleController` の `startScan()` / `connect()` 事前チェックで `getAvailabilityState()` が成功した際、`bleAvailabilityProvider` が `AsyncError` 状態であれば `ref.invalidate(bleAvailabilityProvider)` を呼んで観測層を自動復帰させる。
   - 無効化トリガーは `poweredOff` / `unauthorized` / `unsupported` / `resetting` とし、`poweredOn` / `unknown` / `AsyncLoading` / `AsyncError` および `BlePhase.idle` / `BlePhase.recoveryRequired` 中の変化は無視して `state.error` を上書きしない。
   - エラーコードは `unauthorized` を `BleErrorCode.permissionDenied`、それ以外の非 `poweredOn` を `BleErrorCode.bluetoothUnavailable` に統一する（`startScan` / `connect` の事前チェックと共通化）。
   - `scanning` / `connected` 中に無効化イベントを受けた場合、`universal_ble` 3.5.1 の Android 実装では Bluetooth OFF 時に `stopScan()` が `BLUETOOTH_NOT_ENABLED` を throw する（また実機状態確認も失敗・タイムアウトして不要な `recoveryRequired` を招く）ため、ネイティブ停止や実機状態確認を呼ばず、ストリーム購読解除・スキャンタイマー停止のうえで即 `BlePhase.idle`（`connected` 時は `clearDeviceId: true`）へ遷移する。

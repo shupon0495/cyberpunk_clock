@@ -155,4 +155,35 @@ void main() {
     );
     expect(fakeService.getAvailabilityStateCallCount, 1);
   });
+
+  test(
+    'prioritizes stream events received while initial getAvailabilityState is '
+    'in flight',
+    () async {
+      final initialCompleter = Completer<void>();
+      fakeService
+        ..initialAvailability = BleAvailabilityState.poweredOff
+        ..getAvailabilityStateCompleter = initialCompleter;
+
+      final emitted = <BleAvailabilityState>[];
+      final subscription = container.listen(bleAvailabilityProvider, (_, next) {
+        final value = next.value;
+        if (value != null) {
+          emitted.add(value);
+        }
+      });
+      addTearDown(subscription.close);
+
+      // Stream event arrives before initial getAvailabilityState resolves.
+      fakeService.emitAvailability(BleAvailabilityState.poweredOn);
+      await Future<void>.delayed(Duration.zero);
+
+      initialCompleter.complete();
+      final resolved = await container.read(bleAvailabilityProvider.future);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(resolved, BleAvailabilityState.poweredOn);
+      expect(emitted, [BleAvailabilityState.poweredOn]);
+    },
+  );
 }

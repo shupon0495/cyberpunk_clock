@@ -174,6 +174,9 @@ class BleController extends _$BleController {
       return decision;
     }
     if (!_canContinue(opId)) return decision;
+    if (ref.read(bleAvailabilityProvider).hasError) {
+      ref.invalidate(bleAvailabilityProvider);
+    }
 
     final postCheckAvailabilityError = _takePendingAvailabilityError();
     if (postCheckAvailabilityError != null) {
@@ -430,6 +433,9 @@ class BleController extends _$BleController {
       return decision;
     }
     if (!_canContinue(opId)) return decision;
+    if (ref.read(bleAvailabilityProvider).hasError) {
+      ref.invalidate(bleAvailabilityProvider);
+    }
 
     final postCheckAvailabilityError = _takePendingAvailabilityError();
     if (postCheckAvailabilityError != null) {

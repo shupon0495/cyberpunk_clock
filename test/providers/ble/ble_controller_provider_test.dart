@@ -2004,5 +2004,88 @@ void main() {
         expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
       },
     );
+
+    test(
+      'auto-recovers errored bleAvailabilityProvider on startScan and connect '
+      'so subsequent poweredOff transitions to idle',
+      () async {
+        // 1. Force initial bleAvailabilityProvider fetch to time out.
+        final hungCompleter = Completer<void>();
+        fakeService.getAvailabilityStateCompleter = hungCompleter;
+
+        final errorContainer = ProviderContainer(
+          overrides: [
+            bleServiceProvider.overrideWithValue(fakeService),
+            bleTimeoutsProvider.overrideWithValue(shortTimeouts),
+          ],
+        );
+        addTearDown(errorContainer.dispose);
+
+        final sub = errorContainer.listen(bleControllerProvider, (_, _) {});
+        addTearDown(sub.close);
+
+        await expectLater(
+          errorContainer.read(bleAvailabilityProvider.future),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+        expect(errorContainer.read(bleAvailabilityProvider).hasError, isTrue);
+
+        // 2. startScan succeeds -> invalidates and recovers availability
+        // observer -> subsequent poweredOff moves scanning to idle.
+        fakeService.getAvailabilityStateCompleter = null;
+        await errorContainer.read(bleControllerProvider.notifier).startScan();
+        expect(
+          errorContainer.read(bleControllerProvider).phase,
+          BlePhase.scanning,
+        );
+        await errorContainer.read(bleAvailabilityProvider.future);
+        await flushAsync();
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+        expect(errorContainer.read(bleControllerProvider).phase, BlePhase.idle);
+        expect(
+          errorContainer.read(bleControllerProvider).error?.code,
+          BleErrorCode.bluetoothUnavailable,
+        );
+
+        // 3. Force AsyncError again, then verify connect auto-recovers observer
+        // and subsequent poweredOff moves connected to idle.
+        final hungCompleter2 = Completer<void>();
+        fakeService.getAvailabilityStateCompleter = hungCompleter2;
+        errorContainer.invalidate(bleAvailabilityProvider);
+        await expectLater(
+          errorContainer.read(bleAvailabilityProvider.future),
+          throwsA(isA<BleException>()),
+        );
+        expect(errorContainer.read(bleAvailabilityProvider).hasError, isTrue);
+
+        fakeService.getAvailabilityStateCompleter = null;
+        await errorContainer
+            .read(bleControllerProvider.notifier)
+            .connect('aa:bb');
+        expect(
+          errorContainer.read(bleControllerProvider).phase,
+          BlePhase.connected,
+        );
+        await errorContainer.read(bleAvailabilityProvider.future);
+        await flushAsync();
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+        expect(errorContainer.read(bleControllerProvider).phase, BlePhase.idle);
+        expect(errorContainer.read(bleControllerProvider).deviceId, isNull);
+        expect(
+          errorContainer.read(bleControllerProvider).error?.code,
+          BleErrorCode.bluetoothUnavailable,
+        );
+      },
+    );
   });
 }
