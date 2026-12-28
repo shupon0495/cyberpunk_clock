@@ -12,6 +12,7 @@ import 'package:cyberpunk_clock/models/ble/ble_timeouts.dart';
 import 'package:cyberpunk_clock/models/ble/ble_transition.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_timeouts_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/ble_availability_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/ble_controller_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1583,6 +1584,293 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 180));
       await flushAsync();
       expect(fakeService.stopScanCallCount, 1);
+    });
+  });
+
+  group('availability synchronization', () {
+    late ProviderSubscription<BleControllerState> controllerSub;
+
+    setUp(() {
+      controllerSub = container.listen(bleControllerProvider, (_, _) {});
+    });
+
+    tearDown(() {
+      controllerSub.close();
+    });
+
+    test(
+      'scanning transitions immediately to idle on poweredOff without calling '
+      'stopScan or isScanning and cancels scan subscription',
+      () async {
+        await controller().startScan();
+        await container.read(bleAvailabilityProvider.future);
+        fakeService.emitScanDevice(
+          const BleScannedDevice(deviceId: 'aa:bb', name: 'Clock'),
+        );
+        await flushAsync();
+        expect(readState().phase, BlePhase.scanning);
+        expect(readState().devices, hasLength(1));
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+
+        expect(readState().phase, BlePhase.idle);
+        expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+        expect(readState().devices, hasLength(1));
+        expect(readState().hasScanned, isTrue);
+        expect(fakeService.stopScanCallCount, 0);
+        expect(fakeService.isScanningCallCount, 0);
+
+        // Scan subscription must be cancelled.
+        fakeService.emitScanDevice(
+          const BleScannedDevice(deviceId: 'cc:dd', name: 'Ignored'),
+        );
+        await flushAsync();
+        expect(readState().devices, hasLength(1));
+      },
+    );
+
+    test(
+      'connected transitions immediately to idle on unauthorized with '
+      'permissionDenied without calling disconnect or getConnectionState',
+      () async {
+        await controller().connect('aa:bb');
+        await container.read(bleAvailabilityProvider.future);
+        expect(readState().phase, BlePhase.connected);
+        expect(readState().deviceId, 'aa:bb');
+
+        fakeService.emitAvailability(BleAvailabilityState.unauthorized);
+        await flushAsync();
+
+        expect(readState().phase, BlePhase.idle);
+        expect(readState().deviceId, isNull);
+        expect(readState().error?.code, BleErrorCode.permissionDenied);
+        expect(fakeService.disconnectedDeviceIds, isEmpty);
+        expect(fakeService.getConnectionStateCallCount, 0);
+      },
+    );
+
+    test('ignores unknown, AsyncError, AsyncLoading, and changes during '
+        'idle / recoveryRequired', () async {
+      // 1. idle ignores poweredOff and does not overwrite error.
+      await controller().startScan();
+      await container.read(bleAvailabilityProvider.future);
+      await controller().stopScan();
+      expect(readState().phase, BlePhase.idle);
+      expect(readState().error, isNull);
+
+      fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+      await flushAsync();
+      expect(readState().phase, BlePhase.idle);
+      expect(readState().error, isNull);
+
+      // 2. scanning ignores unknown and invalidate (AsyncLoading).
+      fakeService.emitAvailability(BleAvailabilityState.poweredOn);
+      await flushAsync();
+      await controller().startScan();
+      expect(readState().phase, BlePhase.scanning);
+
+      fakeService.emitAvailability(BleAvailabilityState.unknown);
+      await flushAsync();
+      expect(readState().phase, BlePhase.scanning);
+      expect(readState().error, isNull);
+
+      container.invalidate(bleAvailabilityProvider);
+      await container.read(bleAvailabilityProvider.future);
+      await flushAsync();
+      expect(readState().phase, BlePhase.scanning);
+      expect(readState().error, isNull);
+
+      // 3. recoveryRequired ignores poweredOff and preserves existing error.
+      final stopCompleter = Completer<void>();
+      fakeService.stopScanCompleter = stopCompleter;
+      await controller().stopScan();
+      expect(readState().phase, BlePhase.recoveryRequired);
+      expect(readState().error?.code, BleErrorCode.operationTimeout);
+
+      fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+      await flushAsync();
+      expect(readState().phase, BlePhase.recoveryRequired);
+      expect(readState().error?.code, BleErrorCode.operationTimeout);
+
+      stopCompleter.complete();
+      await flushAsync();
+    });
+
+    test(
+      'merges poweredOff arriving during startingScan into idle when in-flight '
+      'startScan finishes',
+      () async {
+        await container.read(bleAvailabilityProvider.future);
+        final startCompleter = Completer<void>();
+        fakeService.startScanCompleter = startCompleter;
+
+        final startFuture = controller().startScan();
+        await flushAsync();
+        expect(readState().phase, BlePhase.startingScan);
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+        // Must remain startingScan while _inFlightOp is still running.
+        expect(readState().phase, BlePhase.startingScan);
+
+        startCompleter.complete();
+        await startFuture;
+
+        expect(readState().phase, BlePhase.idle);
+        expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+        expect(fakeService.stopScanCallCount, 0);
+        expect(fakeService.isScanningCallCount, 0);
+      },
+    );
+
+    test(
+      'merges poweredOff arriving during connecting into idle when in-flight '
+      'connect finishes',
+      () async {
+        await container.read(bleAvailabilityProvider.future);
+        final connectCompleter = Completer<void>();
+        fakeService.connectCompleter = connectCompleter;
+
+        final connectFuture = controller().connect('aa:bb');
+        await flushAsync();
+        expect(readState().phase, BlePhase.connecting);
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+        expect(readState().phase, BlePhase.connecting);
+
+        connectCompleter.complete();
+        await connectFuture;
+
+        expect(readState().phase, BlePhase.idle);
+        expect(readState().deviceId, isNull);
+        expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+        expect(fakeService.getConnectionStateCallCount, 0);
+      },
+    );
+
+    test(
+      'merges poweredOff arriving during stoppingScan and disconnecting '
+      'failure into idle without native status check',
+      () async {
+      await container.read(bleAvailabilityProvider.future);
+
+      // stoppingScan + failure + poweredOff -> idle (no isScanning call).
+      await controller().startScan();
+      final stopCompleter = Completer<void>();
+      fakeService
+        ..stopScanCompleter = stopCompleter
+        ..stopScanError = const BleException(
+          code: BleErrorCode.bluetoothUnavailable,
+          message: 'BLUETOOTH_NOT_ENABLED',
+        );
+
+      final stopFuture = controller().stopScan();
+      await flushAsync();
+      expect(readState().phase, BlePhase.stoppingScan);
+
+      fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+      await flushAsync();
+      expect(readState().phase, BlePhase.stoppingScan);
+
+      stopCompleter.complete();
+      await stopFuture;
+
+      expect(readState().phase, BlePhase.idle);
+      expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+      expect(fakeService.isScanningCallCount, 0);
+
+      // disconnecting + failure + poweredOff -> idle (no getConnectionState).
+      fakeService
+        ..stopScanCompleter = null
+        ..stopScanError = null
+        ..emitAvailability(BleAvailabilityState.poweredOn);
+      await flushAsync();
+      await controller().connect('aa:bb');
+
+      final disconnectCompleter = Completer<void>();
+      fakeService
+        ..disconnectCompleter = disconnectCompleter
+        ..disconnectError = const BleException(
+          code: BleErrorCode.bluetoothUnavailable,
+          message: 'BLUETOOTH_NOT_ENABLED',
+        );
+
+      final disconnectFuture = controller().disconnect();
+      await flushAsync();
+      expect(readState().phase, BlePhase.disconnecting);
+
+      fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+      await flushAsync();
+      expect(readState().phase, BlePhase.disconnecting);
+
+      disconnectCompleter.complete();
+      await disconnectFuture;
+
+      expect(readState().phase, BlePhase.idle);
+      expect(readState().deviceId, isNull);
+      expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+      expect(fakeService.getConnectionStateCallCount, 0);
+    });
+
+    test('keeps recoveryRequired when in-flight operation times out after '
+        'poweredOff', () async {
+      await container.read(bleAvailabilityProvider.future);
+      final connectCompleter = Completer<void>();
+      fakeService.connectCompleter = connectCompleter;
+
+      final connectFuture = controller().connect('aa:bb');
+      await flushAsync();
+      fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+      await connectFuture;
+
+      expect(readState().phase, BlePhase.recoveryRequired);
+      expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+
+      connectCompleter.complete();
+      await flushAsync();
+    });
+
+    test(
+      'allows startScan and connect again after Bluetooth returns to poweredOn',
+      () async {
+        await controller().connect('aa:bb');
+        await container.read(bleAvailabilityProvider.future);
+
+        fakeService
+          ..initialAvailability = BleAvailabilityState.poweredOff
+          ..emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+        expect(readState().phase, BlePhase.idle);
+
+        fakeService
+          ..initialAvailability = BleAvailabilityState.poweredOn
+          ..emitAvailability(BleAvailabilityState.poweredOn);
+        await flushAsync();
+
+        final scanDecision = await controller().startScan();
+        expect(scanDecision.isAllowed, isTrue);
+        expect(readState().phase, BlePhase.scanning);
+
+        final connectDecision = await controller().connect('cc:dd');
+        expect(connectDecision.isAllowed, isTrue);
+        expect(readState().phase, BlePhase.connected);
+        expect(readState().deviceId, 'cc:dd');
+      },
+    );
+
+    test('maps unauthorized in startScan and connect pre-checks to '
+        'permissionDenied', () async {
+      fakeService.initialAvailability = BleAvailabilityState.unauthorized;
+
+      await controller().startScan();
+      expect(readState().phase, BlePhase.idle);
+      expect(readState().error?.code, BleErrorCode.permissionDenied);
+
+      await controller().connect('aa:bb');
+      expect(readState().phase, BlePhase.idle);
+      expect(readState().error?.code, BleErrorCode.permissionDenied);
     });
   });
 }
