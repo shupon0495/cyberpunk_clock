@@ -15,6 +15,8 @@ class BleService {
   Stream<BleAvailabilityState> get availabilityStream =>
       _guardStream(UniversalBle.availabilityStream.map(_toAvailabilityState));
 
+  // BLEライブラリから送られるスキャン結果とエラーを含むstreamを受け取る
+  // エラーの処理に関しては_guardStreamで定義している
   Stream<BleScannedDevice> get scanStream => _guardStream(
     UniversalBle.scanStream.map(
       (device) => BleScannedDevice(

@@ -1,21 +1,32 @@
 import 'package:cyberpunk_clock/app.dart';
 import 'package:cyberpunk_clock/layouts/app_shell.dart';
-import 'package:cyberpunk_clock/main.dart' as app;
 import 'package:cyberpunk_clock/pages/devices/devices_page.dart';
 import 'package:cyberpunk_clock/pages/home/home_page.dart';
 import 'package:cyberpunk_clock/pages/settings/settings_page.dart';
+import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:cyberpunk_clock/router/app_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/fake_ble_service.dart';
+
 void main() {
-  Future<void> pumpApp(WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    Map<String, Object> initialValues = const {},
+  }) async {
+    final fakeBleService = FakeBleService();
+    addTearDown(fakeBleService.dispose);
+
+    SharedPreferences.setMockInitialValues(initialValues);
     final preferences = await SharedPreferences.getInstance();
     await tester.pumpWidget(
-      ProviderScope(child: App(preferences: preferences)),
+      ProviderScope(
+        overrides: [bleServiceProvider.overrideWithValue(fakeBleService)],
+        child: App(preferences: preferences),
+      ),
     );
     await tester.pumpAndSettle();
   }
@@ -23,11 +34,10 @@ void main() {
   testWidgets('KEIKO redirects to /device with saved theme on startup', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
-      'appearance': 'dark,#123456,orbitron',
-    });
-    await app.main();
-    await tester.pumpAndSettle();
+    await pumpApp(
+      tester,
+      initialValues: {'appearance': 'dark,#123456,orbitron'},
+    );
 
     final title = find.text('KEIKO');
     expect(title, findsOneWidget);
