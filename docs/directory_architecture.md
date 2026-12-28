@@ -21,8 +21,11 @@ lib/
 │   │   └── shared_preferences_provider.dart
 │   ├── ble/
 │   │   ├── di/
+│   │   │   └── registered_devices_repository_provider.dart
 │   │   ├── state/
+│   │   │   └── registered_devices_provider.dart
 │   │   └── derived/
+│   │       └── connected_registered_device_provider.dart
 │   └── theme/
 │       ├── di/
 │       │   └── appearance_repository_provider.dart
@@ -30,6 +33,8 @@ lib/
 │           └── theme_provider.dart
 │
 ├── repositories/
+│   ├── ble/
+│   │   └── registered_devices_repository.dart
 │   └── theme/
 │       └── appearance_repository.dart
 │
@@ -38,6 +43,7 @@ lib/
 │
 └── models/
     ├── ble/
+    │   └── registered_device.dart
     └── theme/
         └── appearance.dart
 ```
