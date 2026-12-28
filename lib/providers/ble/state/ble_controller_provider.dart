@@ -646,18 +646,11 @@ class BleController extends _$BleController {
       return decision;
     }
 
-    final availabilityError = _takePendingAvailabilityError();
-    if (availabilityError != null) {
-      _setState(
-        state.copyWith(
-          phase: BlePhase.idle,
-          clearDeviceId: true,
-          error: result.outcome == _NativeOpOutcome.succeeded
-              ? null
-              : availabilityError,
-          clearError: result.outcome == _NativeOpOutcome.succeeded,
-        ),
-      );
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      clearDeviceId: true,
+      clearError: result.outcome == _NativeOpOutcome.succeeded,
+    )) {
       return decision;
     }
 
@@ -670,18 +663,31 @@ class BleController extends _$BleController {
         timeout: timeouts.statusCheck,
       );
     } on Object catch (error) {
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            deviceId: targetId,
-            error: disconnectError ?? _toBleException(error),
-          ),
-        );
+      if (!_canContinue(opId)) return decision;
+      if (await _consumePendingAvailabilityToIdle(
+        opId: opId,
+        clearDeviceId: true,
+        clearError: disconnectError == null,
+      )) {
+        return decision;
       }
+      _setState(
+        state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          deviceId: targetId,
+          error: disconnectError ?? _toBleException(error),
+        ),
+      );
       return decision;
     }
     if (!_canContinue(opId)) return decision;
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      clearDeviceId: true,
+      clearError: disconnectError == null,
+    )) {
+      return decision;
+    }
 
     switch (nativeState) {
       case BleNativeConnectionState.disconnected:
@@ -1284,6 +1290,7 @@ class BleController extends _$BleController {
   ) async {
     await _cancelScanSubscription();
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(opId: opId)) return;
 
     final bleService = ref.read(bleServiceProvider);
     final timeouts = ref.read(bleTimeoutsProvider);
@@ -1294,14 +1301,15 @@ class BleController extends _$BleController {
         timeout: timeouts.statusCheck,
       );
     } on Object catch (_) {
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(phase: BlePhase.recoveryRequired, error: startError),
-        );
-      }
+      if (!_canContinue(opId)) return;
+      if (await _consumePendingAvailabilityToIdle(opId: opId)) return;
+      _setState(
+        state.copyWith(phase: BlePhase.recoveryRequired, error: startError),
+      );
       return;
     }
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(opId: opId)) return;
 
     if (!nativeScanning) {
       _setState(state.copyWith(phase: BlePhase.idle, error: startError));
@@ -1317,24 +1325,29 @@ class BleController extends _$BleController {
     if (!_canContinue(opId)) return;
     if (cleanupResult.outcome == _NativeOpOutcome.timedOut) {
       _setState(
-        state.copyWith(phase: BlePhase.recoveryRequired, error: startError),
+        state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          error: _takePendingAvailabilityError() ?? startError,
+        ),
       );
       return;
     }
+    if (await _consumePendingAvailabilityToIdle(opId: opId)) return;
 
     try {
       nativeScanning = await bleService.isScanning(
         timeout: timeouts.statusCheck,
       );
     } on Object catch (_) {
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(phase: BlePhase.recoveryRequired, error: startError),
-        );
-      }
+      if (!_canContinue(opId)) return;
+      if (await _consumePendingAvailabilityToIdle(opId: opId)) return;
+      _setState(
+        state.copyWith(phase: BlePhase.recoveryRequired, error: startError),
+      );
       return;
     }
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(opId: opId)) return;
 
     _setState(
       state.copyWith(
@@ -1360,14 +1373,25 @@ class BleController extends _$BleController {
         timeout: timeouts.statusCheck,
       );
     } on Object catch (_) {
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(phase: BlePhase.recoveryRequired, error: stopError),
-        );
+      if (!_canContinue(opId)) return;
+      if (await _consumePendingAvailabilityToIdle(
+        opId: opId,
+        cancelScanSubscription: true,
+      )) {
+        return;
       }
+      _setState(
+        state.copyWith(phase: BlePhase.recoveryRequired, error: stopError),
+      );
       return;
     }
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      cancelScanSubscription: true,
+    )) {
+      return;
+    }
 
     if (nativeScanning) {
       _subscribeScanStream(opId);
@@ -1404,21 +1428,32 @@ class BleController extends _$BleController {
       );
     } on Object catch (_) {
       await _cancelScanSubscription();
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            clearDeviceId: true,
-            error: error,
-          ),
-        );
+      if (!_canContinue(opId)) return;
+      if (await _consumePendingAvailabilityToIdle(
+        opId: opId,
+        clearDeviceId: true,
+      )) {
+        return;
       }
+      _setState(
+        state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          clearDeviceId: true,
+          error: error,
+        ),
+      );
       return;
     }
     if (!_canContinue(opId)) return;
 
     await _cancelScanSubscription();
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      clearDeviceId: true,
+    )) {
+      return;
+    }
 
     if (nativeScanning) {
       _subscribeScanStream(opId);
@@ -1455,18 +1490,30 @@ class BleController extends _$BleController {
       );
     } on Object catch (_) {
       await _cancelConnectionSubscription();
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            deviceId: deviceId,
-            error: connectError,
-          ),
-        );
+      if (!_canContinue(opId)) return;
+      if (await _consumePendingAvailabilityToIdle(
+        opId: opId,
+        clearDeviceId: true,
+      )) {
+        return;
       }
+      _setState(
+        state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          deviceId: deviceId,
+          error: connectError,
+        ),
+      );
       return;
     }
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      clearDeviceId: true,
+      cancelConnectionSubscription: true,
+    )) {
+      return;
+    }
 
     final disconnectError = _pendingConnectDisconnectError;
     _pendingConnectDisconnectError = null;
@@ -1490,6 +1537,12 @@ class BleController extends _$BleController {
       case BleNativeConnectionState.disconnected:
         await _cancelConnectionSubscription();
         if (!_canContinue(opId)) return;
+        if (await _consumePendingAvailabilityToIdle(
+          opId: opId,
+          clearDeviceId: true,
+        )) {
+          return;
+        }
         _setState(
           state.copyWith(
             phase: BlePhase.idle,
@@ -1501,6 +1554,12 @@ class BleController extends _$BleController {
       case BleNativeConnectionState.disconnecting:
         await _cancelConnectionSubscription();
         if (!_canContinue(opId)) return;
+        if (await _consumePendingAvailabilityToIdle(
+          opId: opId,
+          clearDeviceId: true,
+        )) {
+          return;
+        }
 
         final cleanupResult = await _runNativeOp(
           kind: _NativeOpKind.disconnect,
@@ -1515,9 +1574,15 @@ class BleController extends _$BleController {
             state.copyWith(
               phase: BlePhase.recoveryRequired,
               deviceId: deviceId,
-              error: connectError,
+              error: _takePendingAvailabilityError() ?? connectError,
             ),
           );
+          return;
+        }
+        if (await _consumePendingAvailabilityToIdle(
+          opId: opId,
+          clearDeviceId: true,
+        )) {
           return;
         }
 
@@ -1527,18 +1592,29 @@ class BleController extends _$BleController {
             timeout: timeouts.statusCheck,
           );
         } on Object catch (_) {
-          if (_canContinue(opId)) {
-            _setState(
-              state.copyWith(
-                phase: BlePhase.recoveryRequired,
-                deviceId: deviceId,
-                error: connectError,
-              ),
-            );
+          if (!_canContinue(opId)) return;
+          if (await _consumePendingAvailabilityToIdle(
+            opId: opId,
+            clearDeviceId: true,
+          )) {
+            return;
           }
+          _setState(
+            state.copyWith(
+              phase: BlePhase.recoveryRequired,
+              deviceId: deviceId,
+              error: connectError,
+            ),
+          );
           return;
         }
         if (!_canContinue(opId)) return;
+        if (await _consumePendingAvailabilityToIdle(
+          opId: opId,
+          clearDeviceId: true,
+        )) {
+          return;
+        }
 
         if (nativeState == BleNativeConnectionState.disconnected) {
           _setState(
@@ -1567,6 +1643,12 @@ class BleController extends _$BleController {
   ) async {
     await _cancelConnectionSubscription();
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      clearDeviceId: true,
+    )) {
+      return;
+    }
 
     final bleService = ref.read(bleServiceProvider);
     final timeouts = ref.read(bleTimeoutsProvider);
@@ -1578,18 +1660,29 @@ class BleController extends _$BleController {
         timeout: timeouts.statusCheck,
       );
     } on Object catch (_) {
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            deviceId: deviceId,
-            error: disconnectError,
-          ),
-        );
+      if (!_canContinue(opId)) return;
+      if (await _consumePendingAvailabilityToIdle(
+        opId: opId,
+        clearDeviceId: true,
+      )) {
+        return;
       }
+      _setState(
+        state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          deviceId: deviceId,
+          error: disconnectError,
+        ),
+      );
       return;
     }
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      clearDeviceId: true,
+    )) {
+      return;
+    }
 
     if (nativeState == BleNativeConnectionState.disconnected) {
       _setState(
@@ -1615,9 +1708,15 @@ class BleController extends _$BleController {
         state.copyWith(
           phase: BlePhase.recoveryRequired,
           deviceId: deviceId,
-          error: disconnectError,
+          error: _takePendingAvailabilityError() ?? disconnectError,
         ),
       );
+      return;
+    }
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      clearDeviceId: true,
+    )) {
       return;
     }
 
@@ -1627,18 +1726,29 @@ class BleController extends _$BleController {
         timeout: timeouts.statusCheck,
       );
     } on Object catch (_) {
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(
-            phase: BlePhase.recoveryRequired,
-            deviceId: deviceId,
-            error: disconnectError,
-          ),
-        );
+      if (!_canContinue(opId)) return;
+      if (await _consumePendingAvailabilityToIdle(
+        opId: opId,
+        clearDeviceId: true,
+      )) {
+        return;
       }
+      _setState(
+        state.copyWith(
+          phase: BlePhase.recoveryRequired,
+          deviceId: deviceId,
+          error: disconnectError,
+        ),
+      );
       return;
     }
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      clearDeviceId: true,
+    )) {
+      return;
+    }
 
     if (nativeState == BleNativeConnectionState.disconnected) {
       _setState(
@@ -1740,9 +1850,10 @@ class BleController extends _$BleController {
       return;
     }
 
-    final availabilityError = _takePendingAvailabilityError();
-    if (availabilityError != null) {
-      _setState(state.copyWith(phase: BlePhase.idle, error: availabilityError));
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      cancelScanSubscription: true,
+    )) {
       return;
     }
 
@@ -1752,14 +1863,25 @@ class BleController extends _$BleController {
         timeout: timeouts.statusCheck,
       );
     } on Object catch (_) {
-      if (_canContinue(opId)) {
-        _setState(
-          state.copyWith(phase: BlePhase.recoveryRequired, error: bleError),
-        );
+      if (!_canContinue(opId)) return;
+      if (await _consumePendingAvailabilityToIdle(
+        opId: opId,
+        cancelScanSubscription: true,
+      )) {
+        return;
       }
+      _setState(
+        state.copyWith(phase: BlePhase.recoveryRequired, error: bleError),
+      );
       return;
     }
     if (!_canContinue(opId)) return;
+    if (await _consumePendingAvailabilityToIdle(
+      opId: opId,
+      cancelScanSubscription: true,
+    )) {
+      return;
+    }
 
     _setState(
       state.copyWith(
@@ -1895,6 +2017,36 @@ class BleController extends _$BleController {
     final error = _pendingAvailabilityError;
     _pendingAvailabilityError = null;
     return error;
+  }
+
+  Future<bool> _consumePendingAvailabilityToIdle({
+    required int opId,
+    bool clearDeviceId = false,
+    bool clearError = false,
+    bool cancelScanSubscription = false,
+    bool cancelConnectionSubscription = false,
+  }) async {
+    final availabilityError = _takePendingAvailabilityError();
+    if (availabilityError == null) {
+      return false;
+    }
+    if (cancelScanSubscription) {
+      await _cancelScanSubscription();
+    }
+    if (cancelConnectionSubscription) {
+      await _cancelConnectionSubscription();
+    }
+    if (_canContinue(opId)) {
+      _setState(
+        state.copyWith(
+          phase: BlePhase.idle,
+          clearDeviceId: clearDeviceId,
+          error: clearError ? null : availabilityError,
+          clearError: clearError,
+        ),
+      );
+    }
+    return true;
   }
 
   void _setState(BleControllerState next, {int? scanTimerOpId}) {

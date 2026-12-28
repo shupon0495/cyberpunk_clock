@@ -1870,5 +1870,139 @@ void main() {
       expect(readState().phase, BlePhase.idle);
       expect(readState().error?.code, BleErrorCode.permissionDenied);
     });
+
+    test(
+      'merges poweredOff arriving while disconnect awaits getConnectionState '
+      'into idle instead of recoveryRequired',
+      () async {
+        await container.read(bleAvailabilityProvider.future);
+        await controller().connect('aa:bb');
+
+        // Case 1: disconnect succeeded, then getConnectionState fails during
+        // Bluetooth OFF -> idle with clearError: true and deviceId: null.
+        final statusCompleter = Completer<void>();
+        fakeService
+          ..getConnectionStateCompleter = statusCompleter
+          ..getConnectionStateError = const BleException(
+            code: BleErrorCode.bluetoothUnavailable,
+            message: 'Status check failed',
+          );
+
+        final disconnectFuture = controller().disconnect();
+        await flushAsync();
+        expect(readState().phase, BlePhase.disconnecting);
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+        expect(readState().phase, BlePhase.disconnecting);
+
+        statusCompleter.complete();
+        await disconnectFuture;
+
+        expect(readState().phase, BlePhase.idle);
+        expect(readState().deviceId, isNull);
+        expect(readState().error, isNull);
+
+        // Case 2: disconnect failed, then getConnectionState fails during
+        // Bluetooth OFF -> idle with availabilityError and deviceId: null.
+        fakeService
+          ..getConnectionStateCompleter = null
+          ..getConnectionStateError = null
+          ..emitAvailability(BleAvailabilityState.poweredOn);
+        await flushAsync();
+        await controller().connect('cc:dd');
+
+        final statusCompleter2 = Completer<void>();
+        fakeService
+          ..disconnectError = const BleException(
+            code: BleErrorCode.unknown,
+            message: 'Disconnect failed',
+          )
+          ..getConnectionStateCompleter = statusCompleter2
+          ..getConnectionStateError = const BleException(
+            code: BleErrorCode.unknown,
+            message: 'Status check failed',
+          );
+
+        final disconnectFuture2 = controller().disconnect();
+        await flushAsync();
+        expect(readState().phase, BlePhase.disconnecting);
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+
+        statusCompleter2.complete();
+        await disconnectFuture2;
+
+        expect(readState().phase, BlePhase.idle);
+        expect(readState().deviceId, isNull);
+        expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+      },
+    );
+
+    test(
+      'merges poweredOff arriving while stopScan failure reconciliation awaits '
+      'isScanning into idle',
+      () async {
+        await container.read(bleAvailabilityProvider.future);
+        await controller().startScan();
+
+        final isScanningCompleter = Completer<void>();
+        fakeService
+          ..stopScanError = const BleException(
+            code: BleErrorCode.scanFailed,
+            message: 'Stop failed',
+          )
+          ..isScanningCompleter = isScanningCompleter
+          ..nativeIsScanning = true;
+
+        final stopFuture = controller().stopScan();
+        await flushAsync();
+        expect(readState().phase, BlePhase.stoppingScan);
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+
+        isScanningCompleter.complete();
+        await stopFuture;
+
+        expect(readState().phase, BlePhase.idle);
+        expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+      },
+    );
+
+    test(
+      'merges poweredOff arriving while connect failure reconciliation awaits '
+      'getConnectionState into idle',
+      () async {
+        await container.read(bleAvailabilityProvider.future);
+
+        final statusCompleter = Completer<void>();
+        fakeService
+          ..connectError = const BleException(
+            code: BleErrorCode.connectionFailed,
+            message: 'Connect failed',
+          )
+          ..getConnectionStateCompleter = statusCompleter
+          ..getConnectionStateError = const BleException(
+            code: BleErrorCode.unknown,
+            message: 'Status check failed',
+          );
+
+        final connectFuture = controller().connect('aa:bb');
+        await flushAsync();
+        expect(readState().phase, BlePhase.connecting);
+
+        fakeService.emitAvailability(BleAvailabilityState.poweredOff);
+        await flushAsync();
+
+        statusCompleter.complete();
+        await connectFuture;
+
+        expect(readState().phase, BlePhase.idle);
+        expect(readState().deviceId, isNull);
+        expect(readState().error?.code, BleErrorCode.bluetoothUnavailable);
+      },
+    );
   });
 }
