@@ -123,6 +123,7 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 ### `universal_ble` 3.5.1 の挙動上の注意点
 - `UniversalBle.startScan` / `stopScan` / `isScanning` / `getBluetoothAvailabilityState` は `timeout` 引数を持たないため、`BleService` 側で `.timeout(timeout)` を適用して `BleErrorCode.operationTimeout` へ変換しています。
 - `UniversalBle.disconnect` は内部実装で例外を `catch` して握りつぶし正常終了する仕様のため、`BleController.disconnect()` は完了後に必ず `getConnectionState(deviceId, timeout: statusCheck)` を呼び実切断を確認します。
+- Android 実装では Bluetooth OFF 時に `UniversalBle.stopScan()` が `BLUETOOTH_NOT_ENABLED` を throw するため、Bluetooth 無効化イベント受信時のハンドラでは `stopScan()` や実機状態確認を呼ばず、購読解除・タイマー停止のうえで即 `BlePhase.idle` へ遷移させます。
 
 ---
 
@@ -133,7 +134,7 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 | `bleServiceProvider` | `di/ble_service_provider.dart` | `true` | `BleService` 注入（テスト差し替え口） |
 | `bleTimeoutsProvider` | `di/ble_timeouts_provider.dart` | `true` | `BleTimeouts` 注入（テスト時に短時間へ差し替え可能） |
 | `bleControllerProvider` | `state/ble_controller_provider.dart` | `true` | 単一状態機械 `BleController`（スキャン・接続・切断・復旧を一元管理） |
-| `bleAvailabilityProvider` | `state/ble_availability_provider.dart` | `false` | `BleAvailabilityState` の初期値と変化を `Stream` で監視 |
+| `bleAvailabilityProvider` | `state/ble_availability_provider.dart` | `true` | `BleAvailabilityState` の初回取得（`statusCheck` タイムアウト付き）と継続監視（`AsyncError` 時は `ref.invalidate` で再取得） |
 
 ### `BleController` の設計要点
 - **同期受付・ロック**: 全ユーザー操作メソッドは最初の `await` より前に `evaluateBleTransition` を呼び、許可時のみ同期的に遷移中フェーズへ更新する。拒否 / noOp 時は `state.error` を上書きせず即結果を返す。
@@ -153,6 +154,12 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
   - タイマー発火時は `_canContinue(opId) && state.phase == BlePhase.scanning` を満たす場合のみ内部の `_stopScan(isAutoStop: true)` を 1 回実行し、既存の単一状態機械・単一 `_inFlightOp` に合流する（自動停止成功時は `BlePhase.idle`、`error: null`）。
   - 自動停止由来の `stopScan()` が失敗またはタイムアウト後の遅延失敗で `BlePhase.scanning` に復帰した場合は、無限自動リトライループを防ぐためタイマーを再始動しない。
   - 状態更新ヘルパー `_setState()` が `phase != BlePhase.scanning` への遷移時に自動でタイマーをキャンセルし、`ref.onDispose()` でも確実にキャンセルする（`scanning` 中のデバイス追加や拒否・noOp 操作ではキャンセルしない）。
+- **Bluetooth 有効状態（`bleAvailabilityProvider`）との一方向連動**:
+  - 観測層（`bleAvailabilityProvider`, `keepAlive: true`）と操作層（`BleController`）の責務を分離し、`BleController.build()` から `ref.listen(bleAvailabilityProvider, ...)` で一方向購読する。初回取得が `timeouts.statusCheck` でタイムアウトした場合は `AsyncError(BleException(operationTimeout))` となり、UI 側から `ref.invalidate(bleAvailabilityProvider)` で再取得・再購読できる。
+  - 無効化トリガーは `poweredOff` / `unauthorized` / `unsupported` / `resetting` とし、`poweredOn` / `unknown` / `AsyncLoading` / `AsyncError` および `BlePhase.idle` / `BlePhase.recoveryRequired` 中の変化は無視して `state.error` を上書きしない。
+  - エラーコードは `unauthorized` を `BleErrorCode.permissionDenied`、それ以外の非 `poweredOn` を `BleErrorCode.bluetoothUnavailable` に統一する（`startScan` / `connect` の事前チェックと共通化）。
+  - `scanning` / `connected` 中に無効化イベントを受けた場合、`universal_ble` 3.5.1 の Android 実装では Bluetooth OFF 時に `stopScan()` が `BLUETOOTH_NOT_ENABLED` を throw する（また実機状態確認も失敗・タイムアウトして不要な `recoveryRequired` を招く）ため、ネイティブ停止や実機状態確認を呼ばず、ストリーム購読解除・スキャンタイマー停止のうえで即 `BlePhase.idle`（`connected` 時は `clearDeviceId: true`）へ遷移する。
+  - 遷移中フェーズ（`startingScan` / `connecting` / `stoppingScan` / `disconnecting`）に無効化イベントを受けた場合は、単一 `_inFlightOp` スロットの不変条件を守るため `_pendingAvailabilityError` に保留し、進行中の処理完了時に `BlePhase.idle` へ合流させる（ネイティブ操作がタイムアウトした場合のみ従来どおり `recoveryRequired` へ遷移）。
 - **外部イベント・`_operationId` による競合防止**:
   - ユーザー遷移表を通さない外部イベント専用ハンドラ（`scanStream` エラー時の停止＋確認、`connectionChangeStream` エラー時の監視継続、OS 切断時の `idle` 遷移）を持つ。
   - `_operationId` と `_canContinue(opId)` により、古い非同期処理や破棄後のコールバックが新しい状態を上書きしない。
@@ -188,7 +195,6 @@ dart run build_runner build --delete-conflicting-outputs
 
 - UI 実装・画面連携（`devices_page.dart` の接続、ボタン無効化 UI、権限設定誘導、手動復旧 UI、画面離脱時のスキャン停止フック）
 - スキャン自動停止時の UI 通知（SnackBar 等で「タイムアウトで自動停止した」ことを手動停止と区別して表示したい場合、`BleControllerState` に `lastScanStopReason` のような停止理由フィールドや通知種別を追加する。なお、正常な最大スキャン時間到達とネイティブ API のタイムアウト障害が混ざらないよう、`BleErrorCode` の拡張または `lastScanStopReason` の追加を検討）
-- 接続中の Bluetooth OFF 連動（`availabilityStream` の常時購読と状態機械の自動同期）
 - 権限取得中の画面離脱・アプリバックグラウンド遷移
 - 登録済みデバイスの永続化・再接続フロー
 - iOS / Android / Windows 実機でのタイムアウト値チューニング
