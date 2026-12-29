@@ -96,6 +96,7 @@ class FakeBleService implements BleService {
   Completer<void>? readCharacteristicCompleter;
   final Map<String, Completer<void>> readCharacteristicCompleters = {};
   Completer<void>? subscribeNotificationsCompleter;
+  final List<Completer<void>> subscribeNotificationsCompleters = [];
   Completer<void>? subscribeIndicationsCompleter;
   Completer<void>? unsubscribeCharacteristicCompleter;
   final Map<String, Completer<void>> connectCompleters = {};
@@ -390,7 +391,9 @@ class FakeBleService implements BleService {
       'subscribeNotifications:$deviceId:$serviceUuid:$characteristicUuid',
     );
     await _runWithTimeout(() async {
-      if (subscribeNotificationsCompleter != null) {
+      if (subscribeNotificationsCompleters.isNotEmpty) {
+        await subscribeNotificationsCompleters.removeAt(0).future;
+      } else if (subscribeNotificationsCompleter != null) {
         await subscribeNotificationsCompleter!.future;
       }
       final error = subscribeNotificationsError;

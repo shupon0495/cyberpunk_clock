@@ -837,4 +837,639 @@ void main() {
       );
     },
   );
+
+  test(
+    'does not unsubscribe replacement instance when old pending subscribe '
+    'settles after replacement has already subscribed',
+    () async {
+      await connectDevice('dev-1');
+      final firstSubscribe = Completer<void>();
+      final secondSubscribe = Completer<void>();
+      fakeService
+        ..discoveredServices = [
+          BleGattService(
+            uuid: '180f',
+            characteristics: [
+              BleGattCharacteristic(
+                uuid: '2a19',
+                properties: const [BleCharacteristicProperty.notify],
+              ),
+            ],
+          ),
+        ]
+        ..subscribeNotificationsCompleters.addAll([
+          firstSubscribe,
+          secondSubscribe,
+        ]);
+
+      final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+      addTearDown(sub.close);
+      await pumpMicrotasks();
+
+      // Invalidate while first subscribe is still pending -> replacement starts
+      // and completes its subscribe before the old one settles.
+      container.invalidate(bleBatteryLevelProvider);
+      await pumpMicrotasks();
+      secondSubscribe.complete();
+      await pumpMicrotasks();
+
+      // Old subscribe now settles late; it must not disable replacement CCCD.
+      firstSubscribe.complete();
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.any((c) => c.startsWith('unsubscribeCharacteristic')),
+        isFalse,
+      );
+
+      fakeService.emitCharacteristicValue(
+        'dev-1',
+        '2a19',
+        Uint8List.fromList([73]),
+        serviceUuid: '180f',
+      );
+      await pumpMicrotasks();
+
+      expect(
+        container.read(bleBatteryLevelProvider),
+        const AsyncData<int?>(73),
+      );
+    },
+  );
+
+  test(
+    'serializes replacement subscribe behind late unsubscribe when old '
+    'subscribe settles while replacement is still discovering services',
+    () async {
+      await connectDevice('dev-1');
+      final firstSubscribe = Completer<void>();
+      final secondDiscover = Completer<void>();
+      final lateUnsubscribe = Completer<void>();
+      fakeService
+        ..discoveredServices = [
+          BleGattService(
+            uuid: '180f',
+            characteristics: [
+              BleGattCharacteristic(
+                uuid: '2a19',
+                properties: const [BleCharacteristicProperty.notify],
+              ),
+            ],
+          ),
+        ]
+        ..subscribeNotificationsCompleters.add(firstSubscribe)
+        ..unsubscribeCharacteristicCompleter = lateUnsubscribe;
+
+      final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+      addTearDown(sub.close);
+      await pumpMicrotasks();
+
+      // Replacement starts and pauses in discoverServices.
+      fakeService.discoverServicesCompleter = secondDiscover;
+      container.invalidate(bleBatteryLevelProvider);
+      await pumpMicrotasks();
+
+      // Old subscribe settles before replacement acquires ownership -> triggers
+      // late unsubscribe tracked by the registry.
+      firstSubscribe.complete();
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'unsubscribeCharacteristic:dev-1:180f:2a19',
+        ),
+        hasLength(1),
+      );
+
+      // Replacement finishes discoverServices, but must wait for late
+      // unsubscribe to finish before calling subscribeNotifications.
+      secondDiscover.complete();
+      await pumpMicrotasks();
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(1),
+      );
+
+      lateUnsubscribe.complete();
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(2),
+      );
+      expect(
+        fakeService.callLog.lastIndexOf(
+          'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        greaterThan(
+          fakeService.callLog.lastIndexOf(
+            'unsubscribeCharacteristic:dev-1:180f:2a19',
+          ),
+        ),
+      );
+
+      fakeService.emitCharacteristicValue(
+        'dev-1',
+        '2a19',
+        Uint8List.fromList([61]),
+        serviceUuid: '180f',
+      );
+      await pumpMicrotasks();
+
+      expect(
+        container.read(bleBatteryLevelProvider),
+        const AsyncData<int?>(61),
+      );
+    },
+  );
+
+  test(
+    'waits for previous onDispose unsubscribe to settle before replacement '
+    'subscribes on invalidate',
+    () async {
+      await connectDevice('dev-1');
+      final unsubscribeCompleter = Completer<void>();
+      fakeService
+        ..discoveredServices = [
+          BleGattService(
+            uuid: '180f',
+            characteristics: [
+              BleGattCharacteristic(
+                uuid: '2a19',
+                properties: const [BleCharacteristicProperty.notify],
+              ),
+            ],
+          ),
+        ]
+        ..unsubscribeCharacteristicCompleter = unsubscribeCompleter;
+
+      final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+      addTearDown(sub.close);
+      await pumpMicrotasks();
+
+      container.invalidate(bleBatteryLevelProvider);
+      await pumpMicrotasks();
+
+      // Unsubscribe started, replacement must wait before subscribing again.
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'unsubscribeCharacteristic:dev-1:180f:2a19',
+        ),
+        hasLength(1),
+      );
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(1),
+      );
+
+      unsubscribeCompleter.complete();
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(2),
+      );
+
+      fakeService.emitCharacteristicValue(
+        'dev-1',
+        '2a19',
+        Uint8List.fromList([55]),
+        serviceUuid: '180f',
+      );
+      await pumpMicrotasks();
+
+      expect(
+        container.read(bleBatteryLevelProvider),
+        const AsyncData<int?>(55),
+      );
+    },
+  );
+
+  test(
+    'waits for onError unsubscribe to settle before replacement subscribes '
+    'on immediate invalidate',
+    () async {
+      await connectDevice('dev-1');
+      final unsubscribeCompleter = Completer<void>();
+      fakeService
+        ..discoveredServices = [
+          BleGattService(
+            uuid: '180f',
+            characteristics: [
+              BleGattCharacteristic(
+                uuid: '2a19',
+                properties: const [BleCharacteristicProperty.notify],
+              ),
+            ],
+          ),
+        ]
+        ..unsubscribeCharacteristicCompleter = unsubscribeCompleter;
+
+      final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+      addTearDown(sub.close);
+      await pumpMicrotasks();
+
+      fakeService.emitCharacteristicError(
+        'dev-1',
+        '2a19',
+        const BleException(
+          code: BleErrorCode.readFailed,
+          message: 'Stream error',
+        ),
+        serviceUuid: '180f',
+      );
+      await pumpMicrotasks();
+
+      // Immediately retry while onError unsubscribe is still in flight.
+      container.invalidate(bleBatteryLevelProvider);
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(1),
+      );
+
+      unsubscribeCompleter.complete();
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(2),
+      );
+
+      fakeService.emitCharacteristicValue(
+        'dev-1',
+        '2a19',
+        Uint8List.fromList([95]),
+        serviceUuid: '180f',
+      );
+      await pumpMicrotasks();
+
+      expect(
+        container.read(bleBatteryLevelProvider),
+        const AsyncData<int?>(95),
+      );
+    },
+  );
+
+  test(
+    'does not subscribe when replacement is auto-disposed while waiting for '
+    'pending unsubscribe cleanup',
+    () async {
+      await connectDevice('dev-1');
+      final unsubscribeCompleter = Completer<void>();
+      fakeService
+        ..discoveredServices = [
+          BleGattService(
+            uuid: '180f',
+            characteristics: [
+              BleGattCharacteristic(
+                uuid: '2a19',
+                properties: const [BleCharacteristicProperty.notify],
+              ),
+            ],
+          ),
+        ]
+        ..unsubscribeCharacteristicCompleter = unsubscribeCompleter;
+
+      final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+      await pumpMicrotasks();
+
+      // Trigger onDispose unsubscribe, then immediately recreate and dispose
+      // replacement before cleanup completes.
+      container.invalidate(bleBatteryLevelProvider);
+      await pumpMicrotasks();
+      sub.close();
+      await pumpMicrotasks();
+
+      unsubscribeCompleter.complete();
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('does not unsubscribe replacement instance when old pending subscribe '
+      'settles after replacement has already subscribed', () async {
+    await connectDevice('dev-1');
+    final firstSubscribe = Completer<void>();
+    final secondSubscribe = Completer<void>();
+    fakeService
+      ..discoveredServices = [
+        BleGattService(
+          uuid: '180f',
+          characteristics: [
+            BleGattCharacteristic(
+              uuid: '2a19',
+              properties: const [BleCharacteristicProperty.notify],
+            ),
+          ],
+        ),
+      ]
+      ..subscribeNotificationsCompleters.addAll([
+        firstSubscribe,
+        secondSubscribe,
+      ]);
+
+    final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+    addTearDown(sub.close);
+    await pumpMicrotasks();
+
+    // Invalidate while first subscribe is still pending -> replacement starts
+    // and completes its subscribe before the old one settles.
+    container.invalidate(bleBatteryLevelProvider);
+    await pumpMicrotasks();
+    secondSubscribe.complete();
+    await pumpMicrotasks();
+
+    // Old subscribe now settles late; it must not disable replacement CCCD.
+    firstSubscribe.complete();
+    await pumpMicrotasks();
+
+    expect(
+      fakeService.callLog.any((c) => c.startsWith('unsubscribeCharacteristic')),
+      isFalse,
+    );
+
+    fakeService.emitCharacteristicValue(
+      'dev-1',
+      '2a19',
+      Uint8List.fromList([73]),
+      serviceUuid: '180f',
+    );
+    await pumpMicrotasks();
+
+    expect(container.read(bleBatteryLevelProvider), const AsyncData<int?>(73));
+  });
+
+  test(
+    'serializes replacement subscribe behind late unsubscribe when old '
+    'subscribe settles while replacement is still discovering services',
+    () async {
+      await connectDevice('dev-1');
+      final firstSubscribe = Completer<void>();
+      final secondDiscover = Completer<void>();
+      final lateUnsubscribe = Completer<void>();
+      fakeService
+        ..discoveredServices = [
+          BleGattService(
+            uuid: '180f',
+            characteristics: [
+              BleGattCharacteristic(
+                uuid: '2a19',
+                properties: const [BleCharacteristicProperty.notify],
+              ),
+            ],
+          ),
+        ]
+        ..subscribeNotificationsCompleters.add(firstSubscribe)
+        ..unsubscribeCharacteristicCompleter = lateUnsubscribe;
+
+      final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+      addTearDown(sub.close);
+      await pumpMicrotasks();
+
+      // Replacement starts and pauses in discoverServices.
+      fakeService.discoverServicesCompleter = secondDiscover;
+      container.invalidate(bleBatteryLevelProvider);
+      await pumpMicrotasks();
+
+      // Old subscribe settles before replacement acquires ownership -> triggers
+      // late unsubscribe tracked by the registry.
+      firstSubscribe.complete();
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'unsubscribeCharacteristic:dev-1:180f:2a19',
+        ),
+        hasLength(1),
+      );
+
+      // Replacement finishes discoverServices, but must wait for late
+      // unsubscribe to finish before calling subscribeNotifications.
+      secondDiscover.complete();
+      await pumpMicrotasks();
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(1),
+      );
+
+      lateUnsubscribe.complete();
+      await pumpMicrotasks();
+
+      expect(
+        fakeService.callLog.where(
+          (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        hasLength(2),
+      );
+      expect(
+        fakeService.callLog.lastIndexOf(
+          'subscribeNotifications:dev-1:180f:2a19',
+        ),
+        greaterThan(
+          fakeService.callLog.lastIndexOf(
+            'unsubscribeCharacteristic:dev-1:180f:2a19',
+          ),
+        ),
+      );
+
+      fakeService.emitCharacteristicValue(
+        'dev-1',
+        '2a19',
+        Uint8List.fromList([61]),
+        serviceUuid: '180f',
+      );
+      await pumpMicrotasks();
+
+      expect(
+        container.read(bleBatteryLevelProvider),
+        const AsyncData<int?>(61),
+      );
+    },
+  );
+
+  test('waits for previous onDispose unsubscribe to settle before replacement '
+      'subscribes on invalidate', () async {
+    await connectDevice('dev-1');
+    final unsubscribeCompleter = Completer<void>();
+    fakeService
+      ..discoveredServices = [
+        BleGattService(
+          uuid: '180f',
+          characteristics: [
+            BleGattCharacteristic(
+              uuid: '2a19',
+              properties: const [BleCharacteristicProperty.notify],
+            ),
+          ],
+        ),
+      ]
+      ..unsubscribeCharacteristicCompleter = unsubscribeCompleter;
+
+    final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+    addTearDown(sub.close);
+    await pumpMicrotasks();
+
+    container.invalidate(bleBatteryLevelProvider);
+    await pumpMicrotasks();
+
+    // Unsubscribe started, replacement must wait before subscribing again.
+    expect(
+      fakeService.callLog.where(
+        (c) => c == 'unsubscribeCharacteristic:dev-1:180f:2a19',
+      ),
+      hasLength(1),
+    );
+    expect(
+      fakeService.callLog.where(
+        (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+      ),
+      hasLength(1),
+    );
+
+    unsubscribeCompleter.complete();
+    await pumpMicrotasks();
+
+    expect(
+      fakeService.callLog.where(
+        (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+      ),
+      hasLength(2),
+    );
+
+    fakeService.emitCharacteristicValue(
+      'dev-1',
+      '2a19',
+      Uint8List.fromList([55]),
+      serviceUuid: '180f',
+    );
+    await pumpMicrotasks();
+
+    expect(container.read(bleBatteryLevelProvider), const AsyncData<int?>(55));
+  });
+
+  test('waits for onError unsubscribe to settle before replacement subscribes '
+      'on immediate invalidate', () async {
+    await connectDevice('dev-1');
+    final unsubscribeCompleter = Completer<void>();
+    fakeService
+      ..discoveredServices = [
+        BleGattService(
+          uuid: '180f',
+          characteristics: [
+            BleGattCharacteristic(
+              uuid: '2a19',
+              properties: const [BleCharacteristicProperty.notify],
+            ),
+          ],
+        ),
+      ]
+      ..unsubscribeCharacteristicCompleter = unsubscribeCompleter;
+
+    final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+    addTearDown(sub.close);
+    await pumpMicrotasks();
+
+    fakeService.emitCharacteristicError(
+      'dev-1',
+      '2a19',
+      const BleException(
+        code: BleErrorCode.readFailed,
+        message: 'Stream error',
+      ),
+      serviceUuid: '180f',
+    );
+    await pumpMicrotasks();
+
+    // Immediately retry while onError unsubscribe is still in flight.
+    container.invalidate(bleBatteryLevelProvider);
+    await pumpMicrotasks();
+
+    expect(
+      fakeService.callLog.where(
+        (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+      ),
+      hasLength(1),
+    );
+
+    unsubscribeCompleter.complete();
+    await pumpMicrotasks();
+
+    expect(
+      fakeService.callLog.where(
+        (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+      ),
+      hasLength(2),
+    );
+
+    fakeService.emitCharacteristicValue(
+      'dev-1',
+      '2a19',
+      Uint8List.fromList([95]),
+      serviceUuid: '180f',
+    );
+    await pumpMicrotasks();
+
+    expect(container.read(bleBatteryLevelProvider), const AsyncData<int?>(95));
+  });
+
+  test('does not subscribe when replacement is auto-disposed while waiting for '
+      'pending unsubscribe cleanup', () async {
+    await connectDevice('dev-1');
+    final unsubscribeCompleter = Completer<void>();
+    fakeService
+      ..discoveredServices = [
+        BleGattService(
+          uuid: '180f',
+          characteristics: [
+            BleGattCharacteristic(
+              uuid: '2a19',
+              properties: const [BleCharacteristicProperty.notify],
+            ),
+          ],
+        ),
+      ]
+      ..unsubscribeCharacteristicCompleter = unsubscribeCompleter;
+
+    final sub = container.listen(bleBatteryLevelProvider, (_, _) {});
+    await pumpMicrotasks();
+
+    // Trigger onDispose unsubscribe, then immediately recreate and dispose
+    // replacement before cleanup completes.
+    container.invalidate(bleBatteryLevelProvider);
+    await pumpMicrotasks();
+    sub.close();
+    await pumpMicrotasks();
+
+    unsubscribeCompleter.complete();
+    await pumpMicrotasks();
+
+    expect(
+      fakeService.callLog.where(
+        (c) => c == 'subscribeNotifications:dev-1:180f:2a19',
+      ),
+      hasLength(1),
+    );
+  });
 }
