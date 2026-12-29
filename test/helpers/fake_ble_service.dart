@@ -8,6 +8,7 @@ import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/models/ble/ble_gatt_service.dart';
 import 'package:cyberpunk_clock/models/ble/ble_native_connection_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
+import 'package:cyberpunk_clock/models/ble/ble_standard_uuids.dart';
 import 'package:cyberpunk_clock/services/ble_service.dart';
 
 class FakeBleService implements BleService {
@@ -47,6 +48,11 @@ class FakeBleService implements BleService {
   Duration? lastStopScanTimeout;
   Duration? lastConnectTimeout;
   Duration? lastDisconnectTimeout;
+  Duration? lastDiscoverServicesTimeout;
+  Duration? lastReadCharacteristicTimeout;
+  Duration? lastSubscribeNotificationsTimeout;
+  Duration? lastSubscribeIndicationsTimeout;
+  Duration? lastUnsubscribeCharacteristicTimeout;
 
   bool nativeIsScanning = false;
   final List<Object> isScanningResults = [];
@@ -71,6 +77,8 @@ class FakeBleService implements BleService {
 
   List<BleGattService> discoveredServices = const [];
   Uint8List readCharacteristicResult = Uint8List(0);
+  final Map<String, Uint8List> readCharacteristicResults = {};
+  final Map<String, Object> readCharacteristicErrors = {};
   final List<Uint8List> writtenValues = [];
 
   Completer<void>? ensurePermissionsCompleter;
@@ -84,6 +92,13 @@ class FakeBleService implements BleService {
   Completer<void>? connectCompleter;
   Completer<void>? disconnectCompleter;
   final List<Completer<void>> disconnectCompleters = [];
+  Completer<void>? discoverServicesCompleter;
+  Completer<void>? readCharacteristicCompleter;
+  final Map<String, Completer<void>> readCharacteristicCompleters = {};
+  Completer<void>? subscribeNotificationsCompleter;
+  final List<Completer<void>> subscribeNotificationsCompleters = [];
+  Completer<void>? subscribeIndicationsCompleter;
+  Completer<void>? unsubscribeCharacteristicCompleter;
   final Map<String, Completer<void>> connectCompleters = {};
   final Map<String, Object> connectErrors = {};
   final List<Object> stopScanErrors = [];
@@ -286,8 +301,12 @@ class FakeBleService implements BleService {
     String deviceId, {
     Duration? timeout,
   }) {
+    lastDiscoverServicesTimeout = timeout;
     callLog.add('discoverServices:$deviceId');
     return _runWithTimeout(() async {
+      if (discoverServicesCompleter != null) {
+        await discoverServicesCompleter!.future;
+      }
       final error = discoverServicesError;
       if (error != null) {
         _throwObject(error);
@@ -303,15 +322,38 @@ class FakeBleService implements BleService {
     String characteristicUuid, {
     Duration? timeout,
   }) {
+    lastReadCharacteristicTimeout = timeout;
     callLog.add(
       'readCharacteristic:$deviceId:$serviceUuid:$characteristicUuid',
     );
     return _runWithTimeout(() async {
+      final completer =
+          _lookupByUuid<Completer<void>>(
+            readCharacteristicCompleters,
+            characteristicUuid,
+          ) ??
+          readCharacteristicCompleter;
+      if (completer != null) {
+        await completer.future;
+      }
+      final characteristicError = _lookupByUuid(
+        readCharacteristicErrors,
+        characteristicUuid,
+      );
+      if (characteristicError != null) {
+        _throwObject(characteristicError);
+      }
       final error = readCharacteristicError;
       if (error != null) {
         _throwObject(error);
       }
-      return readCharacteristicResult;
+      final result =
+          _lookupByUuid<Uint8List>(
+            readCharacteristicResults,
+            characteristicUuid,
+          ) ??
+          readCharacteristicResult;
+      return result;
     }, timeout: timeout);
   }
 
@@ -344,10 +386,16 @@ class FakeBleService implements BleService {
     String characteristicUuid, {
     Duration? timeout,
   }) async {
+    lastSubscribeNotificationsTimeout = timeout;
     callLog.add(
       'subscribeNotifications:$deviceId:$serviceUuid:$characteristicUuid',
     );
     await _runWithTimeout(() async {
+      if (subscribeNotificationsCompleters.isNotEmpty) {
+        await subscribeNotificationsCompleters.removeAt(0).future;
+      } else if (subscribeNotificationsCompleter != null) {
+        await subscribeNotificationsCompleter!.future;
+      }
       final error = subscribeNotificationsError;
       if (error != null) {
         _throwObject(error);
@@ -362,10 +410,14 @@ class FakeBleService implements BleService {
     String characteristicUuid, {
     Duration? timeout,
   }) async {
+    lastSubscribeIndicationsTimeout = timeout;
     callLog.add(
       'subscribeIndications:$deviceId:$serviceUuid:$characteristicUuid',
     );
     await _runWithTimeout(() async {
+      if (subscribeIndicationsCompleter != null) {
+        await subscribeIndicationsCompleter!.future;
+      }
       final error = subscribeIndicationsError;
       if (error != null) {
         _throwObject(error);
@@ -380,10 +432,14 @@ class FakeBleService implements BleService {
     String characteristicUuid, {
     Duration? timeout,
   }) async {
+    lastUnsubscribeCharacteristicTimeout = timeout;
     callLog.add(
       'unsubscribeCharacteristic:$deviceId:$serviceUuid:$characteristicUuid',
     );
     await _runWithTimeout(() async {
+      if (unsubscribeCharacteristicCompleter != null) {
+        await unsubscribeCharacteristicCompleter!.future;
+      }
       final error = unsubscribeCharacteristicError;
       if (error != null) {
         _throwObject(error);
@@ -423,14 +479,59 @@ class FakeBleService implements BleService {
         .add(value);
   }
 
+  void emitCharacteristicError(
+    String deviceId,
+    String characteristicUuid,
+    Object error, {
+    String? serviceUuid,
+  }) {
+    final key = _characteristicKey(
+      deviceId,
+      characteristicUuid,
+      serviceUuid: serviceUuid,
+    );
+    _characteristicValueControllers
+        .putIfAbsent(key, StreamController<Uint8List>.broadcast)
+        .addError(error);
+  }
+
+  bool hasCharacteristicValueListeners(
+    String deviceId,
+    String characteristicUuid, {
+    String? serviceUuid,
+  }) {
+    final key = _characteristicKey(
+      deviceId,
+      characteristicUuid,
+      serviceUuid: serviceUuid,
+    );
+    return _characteristicValueControllers[key]?.hasListener ?? false;
+  }
+
   String _characteristicKey(
     String deviceId,
     String characteristicUuid, {
     String? serviceUuid,
   }) {
+    final normalizedService = serviceUuid == null
+        ? ''
+        : BleStandardUuids.normalizeUuid(serviceUuid);
+    final normalizedCharacteristic = BleStandardUuids.normalizeUuid(
+      characteristicUuid,
+    );
     return '${deviceId.toLowerCase()}|'
-        '${serviceUuid?.toLowerCase() ?? ''}|'
-        '${characteristicUuid.toLowerCase()}';
+        '$normalizedService|'
+        '$normalizedCharacteristic';
+  }
+
+  T? _lookupByUuid<T>(Map<String, T> map, String uuid) {
+    final normalized = BleStandardUuids.normalizeUuid(uuid);
+    for (final entry in map.entries) {
+      if (BleStandardUuids.normalizeUuid(entry.key) == normalized) {
+        return entry.value;
+      }
+    }
+    return null;
   }
 
   void emitAvailability(BleAvailabilityState state) {

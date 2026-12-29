@@ -23,6 +23,7 @@ lib/
 │       ├── ble_characteristic_property.dart # GATT Characteristicプロパティenum
 │       ├── ble_connection_event.dart        # 接続変化イベントモデル（errorCode: BleErrorCode?）
 │       ├── ble_controller_state.dart        # 単一状態機械の統合状態モデル
+│       ├── ble_device_info.dart             # DISデバイス情報モデル・Battery/UTF-8デコーダ純粋関数
 │       ├── ble_error_code.dart              # アプリ独自エラーコードenum
 │       ├── ble_exception.dart               # BLE例外モデル（code: BleErrorCode）
 │       ├── ble_gatt_characteristic.dart     # GATT Characteristic独自モデル
@@ -30,19 +31,29 @@ lib/
 │       ├── ble_native_connection_state.dart # 実機接続状態enum
 │       ├── ble_phase.dart                   # 状態機械のフェーズenum
 │       ├── ble_scanned_device.dart          # スキャン検出機器モデル
+│       ├── ble_standard_uuids.dart          # Bluetooth SIG標準UUID定数・正規化/一致判定
 │       ├── ble_timeouts.dart                # タイムアウト設定モデル
-│       └── ble_transition.dart              # 状態遷移表・ガード判定の純粋関数
+│       ├── ble_transition.dart              # 状態遷移表・ガード判定の純粋関数
+│       └── registered_device.dart           # 登録済み機器モデル
 ├── services/
 │   └── ble_service.dart                     # universal_ble ラッパー（唯一の依存箇所）
 └── providers/
     └── ble/
         ├── di/                              # DI用 Provider
         │   ├── ble_service_provider.dart
-        │   └── ble_timeouts_provider.dart
-        ├── state/                           # 状態を持つ Provider（Notifier / Stream）
-        │   ├── ble_availability_provider.dart
-        │   └── ble_controller_provider.dart
-        └── derived/                         # 複数 Provider を結合する派生 Provider（今後追加）
+        │   ├── ble_timeouts_provider.dart
+        │   └── registered_devices_repository_provider.dart
+        ├── state/                           # 状態を持つ Provider（Notifier / Stream / Future）
+        │   ├── core/                        # BLE通信基盤
+        │   │   ├── ble_availability_provider.dart
+        │   │   └── ble_controller_provider.dart
+        │   ├── gatt/                        # GATT関連 Provider
+        │   │   ├── ble_battery_level_provider.dart
+        │   │   └── ble_device_info_provider.dart
+        │   └── registry/                    # BLE機器の永続登録
+        │       └── registered_devices_provider.dart
+        └── derived/                         # 複数 Provider を結合する派生 Provider
+            └── connected_registered_device_provider.dart
 ```
 
 ---
@@ -156,8 +167,10 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 | --- | --- | --- | --- |
 | `bleServiceProvider` | `di/ble_service_provider.dart` | `true` | `BleService` 注入（テスト差し替え口） |
 | `bleTimeoutsProvider` | `di/ble_timeouts_provider.dart` | `true` | `BleTimeouts` 注入（テスト時に短時間へ差し替え可能） |
-| `bleControllerProvider` | `state/ble_controller_provider.dart` | `true` | 単一状態機械 `BleController`（スキャン・接続・切断・復旧を一元管理） |
-| `bleAvailabilityProvider` | `state/ble_availability_provider.dart` | `true` | `BleAvailabilityState` の初回取得（`statusCheck` タイムアウト付き）と継続監視（`AsyncError` 時は `ref.invalidate` で再取得） |
+| `bleControllerProvider` | `state/core/ble_controller_provider.dart` | `true` | 単一状態機械 `BleController`（スキャン・接続・切断・復旧を一元管理） |
+| `bleAvailabilityProvider` | `state/core/ble_availability_provider.dart` | `true` | `BleAvailabilityState` の初回取得（`statusCheck` タイムアウト付き）と継続監視（`AsyncError` 時は `ref.invalidate` で再取得） |
+| `bleBatteryLevelProvider` | `state/gatt/ble_battery_level_provider.dart` | `false` | Battery Service (`180F` / `2A19`) の初回 Read および Notify / Indicate 購読 |
+| `bleDeviceInfoProvider` | `state/gatt/ble_device_info_provider.dart` | `false` | Device Information Service (`180A`) の標準 Characteristic 読み出し |
 
 ### `BleController` の設計要点
 - **同期受付・ロック**: 全ユーザー操作メソッドは最初の `await` より前に `evaluateBleTransition` を呼び、許可時のみ同期的に遷移中フェーズへ更新する。拒否 / noOp 時は `state.error` を上書きせず即結果を返す。
@@ -210,7 +223,7 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 
 ## 5. GATT 通信基盤・Bluetooth SIG 標準プロファイル設計
 
-時計本体とのデータ送受信および将来のカスタム Characteristic 追加に備え、`universal_ble` と密結合にならない汎用 GATT 通信基盤（Step 1・実装済み）の上に、Bluetooth SIG 標準プロファイル（Battery Service / Device Information Service）の基本的な読み出し構成（Step 2・次期実装予定）を載せる。
+時計本体とのデータ送受信および将来のカスタム Characteristic 追加に備え、`universal_ble` と密結合にならない汎用 GATT 通信基盤（Step 1・実装済み）の上に、Bluetooth SIG 標準プロファイル（Battery Service / Device Information Service）の基本的な読み出し構成（Step 2・実装済み）を載せています。
 
 ### 5.1 汎用 GATT 通信基盤（Step 1・実装済み）
 
@@ -218,16 +231,16 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 - `universal_ble` 側の GATT 型（`BleService`, `BleCharacteristic`, `CharacteristicProperty`, `UniversalBleErrorCode`）はすべて `lib/services/ble_service.dart` 内に閉じ込める。
 - `universal_ble` にも同名の `BleService` クラスが存在するため、`lib/services/ble_service.dart` では `hide BleService` または名前空間エイリアスを用いて衝突を回避し、外部にはアプリ独自型と `dart:typed_data` の `Uint8List` のみを公開する。
 
-#### 追加する Model 層（`lib/models/ble/`）
+#### Model 層（`lib/models/ble/`）
 - `BleCharacteristicProperty`（enum）: `broadcast` / `read` / `writeWithoutResponse` / `write` / `notify` / `indicate` / `authenticatedSignedWrites` / `extendedProperties`
 - `BleGattCharacteristic`: `uuid: String`（小文字正規化）, `properties: List<BleCharacteristicProperty>`（不変リスト）
 - `BleGattService`: `uuid: String`（小文字正規化）, `characteristics: List<BleGattCharacteristic>`（不変リスト）
-- `BleErrorCode` の拡張: GATT 操作で発生する失敗を判別できるよう、`serviceNotFound` / `characteristicNotFound` / `notSupported` / `readFailed` / `writeFailed` / `invalidArgument` 等を追加し、`BleService._mapErrorCode` で `UniversalBleErrorCode` からマッピングする。
-- `BleTimeouts` の拡張（初期仮値・実機評価前）:
+- `BleErrorCode` の GATT 系エラーコード: `serviceNotFound` / `characteristicNotFound` / `notSupported` / `readFailed` / `writeFailed` / `invalidArgument` 等を `BleService._mapErrorCode` で `UniversalBleErrorCode` からマッピングする。
+- `BleTimeouts` の GATT タイムアウト（初期仮値・実機評価前）:
   - `discoverServices`: 10s
   - `gattOperation`: 5s（Read / Write / Subscribe / Unsubscribe 共通）
 
-#### `BleService` に追加する公開 API
+#### `BleService` の GATT 公開 API
 すべて既存の `_guard` / `_guardStream` を経由し、`PlatformException`・`TimeoutException`・`UniversalBleException` を `BleException` へ変換する。
 
 | メソッド | 戻り値 | 説明 |
@@ -248,9 +261,9 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 
 ---
 
-### 5.2 Bluetooth SIG 標準プロファイルの基本読み出し構成（Step 2）
+### 5.2 Bluetooth SIG 標準プロファイルの基本読み出し構成（Step 2・実装済み）
 
-ハードウェア（時計本体）の独自仕様が未確定の段階でも合流しやすいよう、Bluetooth SIG 標準の **Battery Service (`180F`)** と **Device Information Service (`180A`)** を最小かつ拡張しやすい構成で読み出せるようにする。
+ハードウェア（時計本体）の独自仕様が未確定の段階でも合流しやすいよう、Bluetooth SIG 標準の **Battery Service (`180F`)** と **Device Information Service (`180A`)** を最小かつ拡張しやすい構成で読み出せるようにしています。
 
 #### 標準 UUID 定数・パーサ（`lib/models/ble/`）
 - `ble_standard_uuids.dart`:
@@ -262,20 +275,29 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
     - Hardware Revision String (`2a27`)
     - Firmware Revision String (`2a26`)
     - Software Revision String (`2a28`)
-  - 16bit / 128bit UUID の正規化・一致判定ユーティリティを含む。
+  - 16bit / 32bit 短縮 UUID と 128bit フル UUID の正規化・一致判定ユーティリティ（`normalizeUuid` / `isSameUuid`）を含む。
 - `ble_device_info.dart`:
   - `BleDeviceInfo`（全フィールド `String?` のイミュータブルモデル）：デバイスが公開している項目だけを格納し、未実装の項目は `null` とする。
   - デコード純粋関数：
-    - Battery Level: `Uint8List` 先頭 1 byte（`0..100`）を `int?` へ変換（空配列や 100 超過は不正値として扱う）。
-    - Device Info 文字列: `Uint8List` を UTF-8 デコード（`allowMalformed: true`）し、末尾の NUL 終端（`\x00`）と余分な空白を除去して空なら `null`。
+    - `decodeBleBatteryLevel`: `Uint8List` 先頭 1 byte（`0..100`）を `int?` へ変換。空配列や 100 超過の不正値は例外にせず `null` を返す（`StreamProvider<int?>` で無効データ受信時にストリームをエラー終了させず購読を継続し、UI 側で `--%` 等として表示する前提）。
+    - `decodeBleUtf8String`: `Uint8List` を UTF-8 デコード（`allowMalformed: true`）し、末尾の NUL 終端（`\x00`）と余分な空白を除去して空なら `null`。
 
-#### Provider 層（`lib/providers/ble/`）
-いずれも `bleControllerProvider` の接続状態（`phase == BlePhase.connected` かつ `deviceId != null`）を監視し、未接続時は通信を行わず `null` を返す（`keepAlive: false`）。
+#### Provider 層（`lib/providers/ble/state/gatt/`）
+いずれも `bleControllerProvider` の接続状態（`phase == BlePhase.connected` かつ `deviceId != null`）を監視し、未接続時は通信を行わず `null` を返す（`keepAlive: false`、`retry` 無効）。
 
 | Provider | 種類 | 動作方針 |
 | --- | --- | --- |
-| `bleBatteryLevelProvider` | `StreamProvider<int?>` | 接続時に `discoverServices` で `180f` / `2a19` を確認。存在しない場合は `null` を返して終了。`read` 対応なら初回値を取得して送出し、`notify`（または `indicate`）対応なら `characteristicValueStream` を購読して `subscribeNotifications`（または `subscribeIndications`）を開始する。切断・破棄時に購読解除する。 |
-| `bleDeviceInfoProvider` | `FutureProvider<BleDeviceInfo?>` | 接続時に `discoverServices` で `180a` を確認。存在しない場合は `null`。公開されている標準 Characteristic のうち `read` プロパティを持つもののみ順に Read して `BleDeviceInfo` を構築する（個別項目の Read 失敗で全体が落ちないよう安全にフォールバックするか、仕様に応じてエラー扱いを選択可能とする）。 |
+| `bleBatteryLevelProvider` | `StreamProvider<int?>` | 接続時に `discoverServices` で `180f` / `2a19` を確認。存在しない場合は `null` を返して終了。`read` 対応なら初回値を取得して送出し、`notify`（または `indicate`）対応なら `characteristicValueStream` を購読して `subscribeNotifications`（または `subscribeIndications`）を開始する。不正値は `null` として送出し購読を継続。切断・破棄時に購読解除（接続中の破棄時は `unsubscribeCharacteristic` も実行）する。 |
+| `bleDeviceInfoProvider` | `FutureProvider<BleDeviceInfo?>` | 接続時に `discoverServices` で `180a` を確認。存在しない場合は `null`。公開されている標準 Characteristic のうち `read` プロパティを持つもののみ順に Read して `BleDeviceInfo` を構築する。部分成功を許容し、個別項目の失敗（`readFailed` / `notSupported` / `characteristicNotFound` / `operationTimeout` 等）はその項目のみ `null` にフォールバックして続行し、接続そのものの破綻（`deviceDisconnected` / `bluetoothUnavailable` / `permissionDenied`）はその場で打ち切って `AsyncError` とする。 |
+
+#### CCCD 購読の所有権管理と解除クリーンアップ（`keepAlive` 保管庫）
+- `bleBatteryLevelProvider`（`keepAlive: false`）は UI の画面遷移や `ref.invalidate` によって破棄・再生成されるため、CCCD 変更・復元（`subscribe` / `unsubscribe`）の責任を UI ライフサイクルから分離し、`ProviderContainer` ごとに生存する `keepAlive` 相当の内部保管庫（`_batterySubscriptionRegistryProvider`）を `lib/providers/ble/state/gatt/ble_battery_level_provider.dart` に設けています。
+- 保管庫は正規化した `(deviceId, serviceUuid, characteristicUuid)` キー単位で「アクティブな世代所有権トークン」と「進行中の `unsubscribe`（`Future`）」を管理し、旧世代の遅延 `subscribe` 完了による新世代購読の上書き解除を防ぎつつ、先行する `unsubscribe` の完了を待ってから新世代の `subscribe` を実行します。
+- 今後、Notify / Indicate 等で CCCD を書き換える他サービスが増えた場合も、同様にサービスごとに独立した `keepAlive` 管理 Provider を用意する方針とします。
+
+#### 並行 GATT 読み出しに関する前提と制約
+- 現状は GATT 操作の直列化キューや `discoverServices` 結果の共有キャッシュを持たないため、同一画面等で複数の GATT Provider（例：`bleBatteryLevelProvider` と `bleDeviceInfoProvider`）を同時に購読した場合、OS / 端末（特に Android の `BluetoothGatt`）によっては片方がビジー／失敗して値を受け取れないことがある。
+- これらの読み出し処理は Write を伴わず冪等であるためデバイス状態やアプリ状態は壊れず、再読み込み（`ref.invalidate` 等）で復帰可能とする。実機検証で問題が確認された段階で、`discoverServices` 結果の共有や GATT 操作の直列化キューの導入を検討する。
 
 将来的に時計固有のカスタム Service / Characteristic が確定した場合は、Step 1 の汎用 GATT API をそのまま利用して時計設定用 Provider を追加する。
 
@@ -291,8 +313,8 @@ dart run build_runner build --delete-conflicting-outputs
 
 ## 7. 次 Issue 以降へ送る事項
 
-- Step 2：Bluetooth SIG 標準プロファイル（Battery Service / Device Information Service の UUID 定義・デコーダ・Provider・単体テスト）
 - 時計固有のカスタム BLE プロトコル・Characteristic 定義と時計本体設定 Provider
+- 複数 GATT Provider 同時購読時の対策検討（実機検証、特に Android の `BluetoothGatt` でビジー／失敗が確認された場合の `discoverServices` 結果共有・GATT 操作直列化キューの導入）
 - UI 実装・画面連携（`devices_page.dart` の接続、ボタン無効化 UI、権限設定誘導、手動復旧 UI、画面離脱時のスキャン停止フック）
 - スキャン自動停止時の UI 通知（SnackBar 等で「タイムアウトで自動停止した」ことを手動停止と区別して表示したい場合、`BleControllerState` に `lastScanStopReason` のような停止理由フィールドや通知種別を追加する。なお、正常な最大スキャン時間到達とネイティブ API のタイムアウト障害が混ざらないよう、`BleErrorCode` の拡張または `lastScanStopReason` の追加を検討）
 - 権限取得中の画面離脱・アプリバックグラウンド遷移

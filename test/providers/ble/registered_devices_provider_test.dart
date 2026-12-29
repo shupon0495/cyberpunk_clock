@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:cyberpunk_clock/models/ble/registered_device.dart';
 import 'package:cyberpunk_clock/providers/ble/di/registered_devices_repository_provider.dart';
-import 'package:cyberpunk_clock/providers/ble/state/registered_devices_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/registry/registered_devices_provider.dart';
 import 'package:cyberpunk_clock/providers/di/shared_preferences_provider.dart';
 import 'package:cyberpunk_clock/repositories/ble/registered_devices_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

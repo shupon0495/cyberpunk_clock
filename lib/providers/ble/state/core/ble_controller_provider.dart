@@ -11,7 +11,7 @@ import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/models/ble/ble_transition.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_timeouts_provider.dart';
-import 'package:cyberpunk_clock/providers/ble/state/ble_availability_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/core/ble_availability_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'ble_controller_provider.g.dart';

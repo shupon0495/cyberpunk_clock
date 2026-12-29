@@ -48,4 +48,4 @@ final class BleAvailabilityProvider
   }
 }
 
-String _$bleAvailabilityHash() => r'2ba5d2e018c455d8e049d6d8047792b3c3f985e5';
+String _$bleAvailabilityHash() => r'db62f5f3c4fef503de3ffaa687f19c948c29e3d6';
