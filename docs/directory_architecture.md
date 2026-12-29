@@ -25,9 +25,14 @@ lib/
 │   │   │   ├── ble_timeouts_provider.dart
 │   │   │   └── registered_devices_repository_provider.dart
 │   │   ├── state/
-│   │   │   ├── ble_availability_provider.dart
-│   │   │   ├── ble_controller_provider.dart
-│   │   │   └── registered_devices_provider.dart
+│   │   │   ├── core/
+│   │   │   │   ├── ble_availability_provider.dart
+│   │   │   │   └── ble_controller_provider.dart
+│   │   │   ├── gatt/
+│   │   │   │   ├── ble_battery_level_provider.dart
+│   │   │   │   └── ble_device_info_provider.dart
+│   │   │   └── registry/
+│   │   │       └── registered_devices_provider.dart
 │   │   └── derived/
 │   │       └── connected_registered_device_provider.dart
 │   └── theme/
@@ -51,6 +56,7 @@ lib/
     │   ├── ble_characteristic_property.dart
     │   ├── ble_connection_event.dart
     │   ├── ble_controller_state.dart
+    │   ├── ble_device_info.dart
     │   ├── ble_error_code.dart
     │   ├── ble_exception.dart
     │   ├── ble_gatt_characteristic.dart
@@ -58,6 +64,7 @@ lib/
     │   ├── ble_native_connection_state.dart
     │   ├── ble_phase.dart
     │   ├── ble_scanned_device.dart
+    │   ├── ble_standard_uuids.dart
     │   ├── ble_timeouts.dart
     │   ├── ble_transition.dart
     │   └── registered_device.dart

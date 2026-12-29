@@ -41,7 +41,7 @@ final class BleControllerProvider
   }
 }
 
-String _$bleControllerHash() => r'5972aa446ea32f32ef1ee71b8a07ad5f5102c225';
+String _$bleControllerHash() => r'd9a5dcdff13acfe7b73001ebcb3438841b80c06d';
 
 abstract class _$BleController extends $Notifier<BleControllerState> {
   BleControllerState build();

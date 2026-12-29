@@ -12,8 +12,8 @@ import 'package:cyberpunk_clock/models/ble/ble_timeouts.dart';
 import 'package:cyberpunk_clock/models/ble/ble_transition.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_timeouts_provider.dart';
-import 'package:cyberpunk_clock/providers/ble/state/ble_availability_provider.dart';
-import 'package:cyberpunk_clock/providers/ble/state/ble_controller_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/core/ble_availability_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/core/ble_controller_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

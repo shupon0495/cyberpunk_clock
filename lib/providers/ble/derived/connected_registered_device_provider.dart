@@ -1,7 +1,7 @@
 import 'package:cyberpunk_clock/models/ble/ble_phase.dart';
 import 'package:cyberpunk_clock/models/ble/registered_device.dart';
-import 'package:cyberpunk_clock/providers/ble/state/ble_controller_provider.dart';
-import 'package:cyberpunk_clock/providers/ble/state/registered_devices_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/core/ble_controller_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/registry/registered_devices_provider.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'connected_registered_device_provider.g.dart';

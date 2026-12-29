@@ -1,5 +1,5 @@
 import 'package:cyberpunk_clock/models/theme/appearance.dart';
-import 'package:cyberpunk_clock/providers/ble/state/ble_controller_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/core/ble_controller_provider.dart';
 import 'package:cyberpunk_clock/providers/theme/state/theme_provider.dart';
 import 'package:cyberpunk_clock/router/app_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
