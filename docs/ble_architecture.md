@@ -290,6 +290,11 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 | `bleBatteryLevelProvider` | `StreamProvider<int?>` | 接続時に `discoverServices` で `180f` / `2a19` を確認。存在しない場合は `null` を返して終了。`read` 対応なら初回値を取得して送出し、`notify`（または `indicate`）対応なら `characteristicValueStream` を購読して `subscribeNotifications`（または `subscribeIndications`）を開始する。不正値は `null` として送出し購読を継続。切断・破棄時に購読解除（接続中の破棄時は `unsubscribeCharacteristic` も実行）する。 |
 | `bleDeviceInfoProvider` | `FutureProvider<BleDeviceInfo?>` | 接続時に `discoverServices` で `180a` を確認。存在しない場合は `null`。公開されている標準 Characteristic のうち `read` プロパティを持つもののみ順に Read して `BleDeviceInfo` を構築する。部分成功を許容し、個別項目の失敗（`readFailed` / `notSupported` / `characteristicNotFound` / `operationTimeout` 等）はその項目のみ `null` にフォールバックして続行し、接続そのものの破綻（`deviceDisconnected` / `bluetoothUnavailable` / `permissionDenied`）はその場で打ち切って `AsyncError` とする。 |
 
+#### CCCD 購読の所有権管理と解除クリーンアップ（`keepAlive` 保管庫）
+- `bleBatteryLevelProvider`（`keepAlive: false`）は UI の画面遷移や `ref.invalidate` によって破棄・再生成されるため、CCCD 変更・復元（`subscribe` / `unsubscribe`）の責任を UI ライフサイクルから分離し、`ProviderContainer` ごとに生存する `keepAlive` 相当の内部保管庫（`_batterySubscriptionRegistryProvider`）を `lib/providers/ble/state/gatt/ble_battery_level_provider.dart` に設けています。
+- 保管庫は正規化した `(deviceId, serviceUuid, characteristicUuid)` キー単位で「アクティブな世代所有権トークン」と「進行中の `unsubscribe`（`Future`）」を管理し、旧世代の遅延 `subscribe` 完了による新世代購読の上書き解除を防ぎつつ、先行する `unsubscribe` の完了を待ってから新世代の `subscribe` を実行します。
+- 今後、Notify / Indicate 等で CCCD を書き換える他サービスが増えた場合も、同様にサービスごとに独立した `keepAlive` 管理 Provider を用意する方針とします。
+
 #### 並行 GATT 読み出しに関する前提と制約
 - 現状は GATT 操作の直列化キューや `discoverServices` 結果の共有キャッシュを持たないため、同一画面等で複数の GATT Provider（例：`bleBatteryLevelProvider` と `bleDeviceInfoProvider`）を同時に購読した場合、OS / 端末（特に Android の `BluetoothGatt`）によっては片方がビジー／失敗して値を受け取れないことがある。
 - これらの読み出し処理は Write を伴わず冪等であるためデバイス状態やアプリ状態は壊れず、再読み込み（`ref.invalidate` 等）で復帰可能とする。実機検証で問題が確認された段階で、`discoverServices` 結果の共有や GATT 操作の直列化キューの導入を検討する。
