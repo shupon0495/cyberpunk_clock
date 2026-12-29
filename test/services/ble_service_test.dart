@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
+import 'package:cyberpunk_clock/models/ble/ble_characteristic_property.dart';
 import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
 import 'package:cyberpunk_clock/models/ble/ble_error_code.dart';
 import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
+import 'package:cyberpunk_clock/models/ble/ble_gatt_characteristic.dart';
+import 'package:cyberpunk_clock/models/ble/ble_gatt_service.dart';
 import 'package:cyberpunk_clock/models/ble/ble_native_connection_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/services/ble_service.dart' as app_ble;
@@ -44,9 +47,34 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
   int disconnectCallCount = 0;
   Completer<void>? disconnectCompleter;
 
+  List<BleService> discoveredServices = const [];
+  Completer<void>? discoverServicesCompleter;
+  Object? discoverServicesError;
+  int discoverServicesCallCount = 0;
+
+  Uint8List readValueResult = Uint8List(0);
+  Completer<void>? readValueCompleter;
+  Object? readValueError;
+  String? lastReadService;
+  String? lastReadCharacteristic;
+
+  Completer<void>? writeValueCompleter;
+  Object? writeValueError;
+  String? lastWriteService;
+  String? lastWriteCharacteristic;
+  Uint8List? lastWriteValue;
+  BleOutputProperty? lastWriteOutputProperty;
+
+  Completer<void>? setNotifiableCompleter;
+  Object? setNotifiableError;
+  String? lastNotifiableService;
+  String? lastNotifiableCharacteristic;
+  BleInputProperty? lastNotifiableInputProperty;
+
   Stream<AvailabilityState>? availabilityStreamOverride;
   Stream<BleDevice>? scanStreamOverride;
   Stream<BleConnectionChange>? connectionChangeStreamOverride;
+  Stream<Uint8List>? characteristicValueStreamOverride;
 
   @override
   Stream<AvailabilityState> get availabilityStream =>
@@ -58,6 +86,19 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
   @override
   Stream<BleConnectionChange> connectionChangeStream(String deviceId) =>
       connectionChangeStreamOverride ?? super.connectionChangeStream(deviceId);
+
+  @override
+  Stream<Uint8List> characteristicValueStream(
+    String deviceId,
+    String characteristicId, {
+    String? serviceId,
+  }) =>
+      characteristicValueStreamOverride ??
+      super.characteristicValueStream(
+        deviceId,
+        characteristicId,
+        serviceId: serviceId,
+      );
 
   @override
   Future<bool> hasPermissions({bool withAndroidFineLocation = false}) async {
@@ -156,6 +197,82 @@ class _FakeUniversalBlePlatform extends UniversalBlePlatform {
       await disconnectCompleter!.future;
     }
     updateConnection(deviceId, false);
+  }
+
+  @override
+  Future<List<BleService>> discoverServices(
+    String deviceId,
+    bool withDescriptors, {
+    DiscoverServicesPlatformConfig? platformConfig,
+  }) async {
+    discoverServicesCallCount++;
+    if (discoverServicesCompleter != null) {
+      await discoverServicesCompleter!.future;
+    }
+    final error = discoverServicesError;
+    if (error != null) {
+      _throwObject(error);
+    }
+    return discoveredServices;
+  }
+
+  @override
+  Future<Uint8List> readValue(
+    String deviceId,
+    String service,
+    String characteristic, {
+    Duration? timeout,
+  }) async {
+    lastReadService = service;
+    lastReadCharacteristic = characteristic;
+    if (readValueCompleter != null) {
+      await readValueCompleter!.future;
+    }
+    final error = readValueError;
+    if (error != null) {
+      _throwObject(error);
+    }
+    return readValueResult;
+  }
+
+  @override
+  Future<void> writeValue(
+    String deviceId,
+    String service,
+    String characteristic,
+    Uint8List value,
+    BleOutputProperty bleOutputProperty,
+  ) async {
+    lastWriteService = service;
+    lastWriteCharacteristic = characteristic;
+    lastWriteValue = value;
+    lastWriteOutputProperty = bleOutputProperty;
+    if (writeValueCompleter != null) {
+      await writeValueCompleter!.future;
+    }
+    final error = writeValueError;
+    if (error != null) {
+      _throwObject(error);
+    }
+  }
+
+  @override
+  Future<void> setNotifiable(
+    String deviceId,
+    String service,
+    String characteristic,
+    BleInputProperty bleInputProperty,
+  ) async {
+    lastNotifiableService = service;
+    lastNotifiableCharacteristic = characteristic;
+    lastNotifiableInputProperty = bleInputProperty;
+    if (setNotifiableCompleter != null) {
+      await setNotifiableCompleter!.future;
+    }
+    final error = setNotifiableError;
+    if (error != null) {
+      _throwObject(error);
+    }
   }
 
   @override
@@ -599,5 +716,544 @@ void main() {
         await expectation;
       },
     );
+
+    group('GATT operations', () {
+      test(
+        'discoverServices maps services, characteristics, and all properties',
+        () async {
+          fakePlatform.discoveredServices = [
+            BleService('180F', [
+              BleCharacteristic('2A19', CharacteristicProperty.values, []),
+            ]),
+          ];
+
+          final services = await service.discoverServices('aa:bb');
+
+          expect(fakePlatform.discoverServicesCallCount, 1);
+          expect(services, [
+            BleGattService(
+              uuid: '0000180f-0000-1000-8000-00805f9b34fb',
+              characteristics: [
+                BleGattCharacteristic(
+                  uuid: '00002a19-0000-1000-8000-00805f9b34fb',
+                  properties: BleCharacteristicProperty.values,
+                ),
+              ],
+            ),
+          ]);
+          expect(
+            () => services.add(BleGattService(uuid: '180a')),
+            throwsUnsupportedError,
+          );
+        },
+      );
+
+      test(
+        'discoverServices handles empty service list and empty characteristics',
+        () async {
+          fakePlatform.discoveredServices = const [];
+          expect(await service.discoverServices('aa:bb'), isEmpty);
+
+          fakePlatform.discoveredServices = [BleService('180a', const [])];
+          expect(await service.discoverServices('aa:bb'), [
+            BleGattService(uuid: '0000180a-0000-1000-8000-00805f9b34fb'),
+          ]);
+        },
+      );
+
+      test('discoverServices converts timeout to operationTimeout', () async {
+        final completer = Completer<void>();
+        addTearDown(completer.complete);
+        fakePlatform.discoverServicesCompleter = completer;
+
+        await expectLater(
+          service.discoverServices(
+            'aa:bb',
+            timeout: const Duration(milliseconds: 20),
+          ),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+      });
+
+      test('readCharacteristic returns value and converts timeout', () async {
+        fakePlatform.readValueResult = Uint8List.fromList([85]);
+
+        final value = await service.readCharacteristic('aa:bb', '180f', '2a19');
+
+        expect(value, Uint8List.fromList([85]));
+        expect(
+          fakePlatform.lastReadService,
+          '0000180f-0000-1000-8000-00805f9b34fb',
+        );
+        expect(
+          fakePlatform.lastReadCharacteristic,
+          '00002a19-0000-1000-8000-00805f9b34fb',
+        );
+
+        final completer = Completer<void>();
+        addTearDown(completer.complete);
+        fakePlatform.readValueCompleter = completer;
+
+        await expectLater(
+          service.readCharacteristic(
+            'aa:bb',
+            '180f',
+            '2a19',
+            timeout: const Duration(milliseconds: 20),
+          ),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+      });
+
+      test('writeCharacteristic delegates withResponse/withoutResponse and '
+          'converts timeout', () async {
+        final payload = Uint8List.fromList([1, 2, 3]);
+
+        await service.writeCharacteristic('aa:bb', '180f', '2a19', payload);
+        expect(
+          fakePlatform.lastWriteService,
+          '0000180f-0000-1000-8000-00805f9b34fb',
+        );
+        expect(
+          fakePlatform.lastWriteCharacteristic,
+          '00002a19-0000-1000-8000-00805f9b34fb',
+        );
+        expect(fakePlatform.lastWriteValue, payload);
+        expect(
+          fakePlatform.lastWriteOutputProperty,
+          BleOutputProperty.withResponse,
+        );
+
+        await service.writeCharacteristic(
+          'aa:bb',
+          '180f',
+          '2a19',
+          payload,
+          withoutResponse: true,
+        );
+        expect(
+          fakePlatform.lastWriteOutputProperty,
+          BleOutputProperty.withoutResponse,
+        );
+
+        final completer = Completer<void>();
+        addTearDown(completer.complete);
+        fakePlatform.writeValueCompleter = completer;
+
+        await expectLater(
+          service.writeCharacteristic(
+            'aa:bb',
+            '180f',
+            '2a19',
+            payload,
+            timeout: const Duration(milliseconds: 20),
+          ),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+      });
+
+      test('subscribeNotifications, subscribeIndications, and '
+          'unsubscribeCharacteristic delegate input properties and handle '
+          'timeout', () async {
+        await service.subscribeNotifications('aa:bb', '180f', '2a19');
+        expect(
+          fakePlatform.lastNotifiableService,
+          '0000180f-0000-1000-8000-00805f9b34fb',
+        );
+        expect(
+          fakePlatform.lastNotifiableCharacteristic,
+          '00002a19-0000-1000-8000-00805f9b34fb',
+        );
+        expect(
+          fakePlatform.lastNotifiableInputProperty,
+          BleInputProperty.notification,
+        );
+
+        await service.subscribeIndications('aa:bb', '180a', '2a29');
+        expect(
+          fakePlatform.lastNotifiableService,
+          '0000180a-0000-1000-8000-00805f9b34fb',
+        );
+        expect(
+          fakePlatform.lastNotifiableCharacteristic,
+          '00002a29-0000-1000-8000-00805f9b34fb',
+        );
+        expect(
+          fakePlatform.lastNotifiableInputProperty,
+          BleInputProperty.indication,
+        );
+
+        await service.unsubscribeCharacteristic('aa:bb', '180f', '2a19');
+        expect(
+          fakePlatform.lastNotifiableService,
+          '0000180f-0000-1000-8000-00805f9b34fb',
+        );
+        expect(
+          fakePlatform.lastNotifiableCharacteristic,
+          '00002a19-0000-1000-8000-00805f9b34fb',
+        );
+        expect(
+          fakePlatform.lastNotifiableInputProperty,
+          BleInputProperty.disabled,
+        );
+
+        final notifyCompleter = Completer<void>();
+        addTearDown(notifyCompleter.complete);
+        fakePlatform.setNotifiableCompleter = notifyCompleter;
+
+        await expectLater(
+          service.subscribeNotifications(
+            'aa:bb',
+            '180f',
+            '2a19',
+            timeout: const Duration(milliseconds: 20),
+          ),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+
+        final indicateCompleter = Completer<void>();
+        addTearDown(indicateCompleter.complete);
+        fakePlatform.setNotifiableCompleter = indicateCompleter;
+
+        await expectLater(
+          service.subscribeIndications(
+            'aa:bb',
+            '180f',
+            '2a19',
+            timeout: const Duration(milliseconds: 20),
+          ),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+
+        final unsubscribeCompleter = Completer<void>();
+        addTearDown(unsubscribeCompleter.complete);
+        fakePlatform.setNotifiableCompleter = unsubscribeCompleter;
+
+        await expectLater(
+          service.unsubscribeCharacteristic(
+            'aa:bb',
+            '180f',
+            '2a19',
+            timeout: const Duration(milliseconds: 20),
+          ),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.operationTimeout,
+            ),
+          ),
+        );
+      });
+
+      test('characteristicValueStream emits matching values and filters by '
+          'serviceUuid', () async {
+        final futureValues = service
+            .characteristicValueStream('AA:BB', '2A19', serviceUuid: '180F')
+            .take(1)
+            .toList();
+
+        fakePlatform
+          ..updateCharacteristicValue(
+            'AA:BB',
+            '2A19',
+            Uint8List.fromList([10]),
+            null,
+            serviceId: '180A',
+          )
+          ..updateCharacteristicValue(
+            'AA:BB',
+            '2A19',
+            Uint8List.fromList([92]),
+            null,
+            serviceId: '180F',
+          );
+
+        expect(await futureValues, [
+          Uint8List.fromList([92]),
+        ]);
+      });
+
+      test('characteristicValueStream without serviceUuid emits values for '
+          'target device across services and ignores other devices', () async {
+        final futureValues = service
+            .characteristicValueStream('AA:BB', '2A19')
+            .take(2)
+            .toList();
+
+        fakePlatform
+          ..updateCharacteristicValue(
+            'CC:DD',
+            '2A19',
+            Uint8List.fromList([1]),
+            null,
+            serviceId: '180F',
+          )
+          ..updateCharacteristicValue(
+            'AA:BB',
+            '2A19',
+            Uint8List.fromList([50]),
+            null,
+            serviceId: '180A',
+          )
+          ..updateCharacteristicValue(
+            'AA:BB',
+            '2A19',
+            Uint8List.fromList([80]),
+            null,
+            serviceId: '180F',
+          );
+
+        expect(await futureValues, [
+          Uint8List.fromList([50]),
+          Uint8List.fromList([80]),
+        ]);
+      });
+
+      test('characteristicValueStream wraps stream errors and invalid UUID '
+          'FormatException as BleException', () async {
+        final controller = StreamController<Uint8List>();
+        addTearDown(controller.close);
+        fakePlatform.characteristicValueStreamOverride = controller.stream;
+
+        final streamExpectation = expectLater(
+          service.characteristicValueStream('aa:bb', '2a19'),
+          emitsError(
+            const BleException(
+              code: BleErrorCode.readFailed,
+              message: 'Notify error',
+            ),
+          ),
+        );
+
+        controller.addError(
+          UniversalBleException(
+            code: UniversalBleErrorCode.readFailed,
+            message: 'Notify error',
+          ),
+        );
+
+        await streamExpectation;
+
+        fakePlatform.characteristicValueStreamOverride = null;
+
+        await expectLater(
+          service.characteristicValueStream('aa:bb', 'not-a-uuid'),
+          emitsError(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.invalidArgument,
+            ),
+          ),
+        );
+
+        await expectLater(
+          service.characteristicValueStream(
+            'aa:bb',
+            '2a19',
+            serviceUuid: 'not-a-uuid',
+          ),
+          emitsError(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.invalidArgument,
+            ),
+          ),
+        );
+      });
+
+      test('converts exceptions in discoverServices, writeCharacteristic, and '
+          'subscription methods to BleException', () async {
+        fakePlatform.discoverServicesError = UniversalBleException(
+          code: UniversalBleErrorCode.deviceDisconnected,
+          message: 'Disconnected during discovery',
+        );
+        await expectLater(
+          service.discoverServices('aa:bb'),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.deviceDisconnected,
+              message: 'Disconnected during discovery',
+            ),
+          ),
+        );
+        fakePlatform
+          ..discoverServicesError = null
+          ..writeValueError = UniversalBleException(
+            code: UniversalBleErrorCode.invalidAttributeLength,
+            message: 'Payload exceeds 512 bytes',
+          );
+        await expectLater(
+          service.writeCharacteristic(
+            'aa:bb',
+            '180f',
+            '2a19',
+            Uint8List.fromList([1, 2]),
+          ),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.invalidArgument,
+              message: 'Payload exceeds 512 bytes',
+            ),
+          ),
+        );
+
+        fakePlatform
+          ..writeValueError = null
+          ..setNotifiableError = UniversalBleException(
+            code: UniversalBleErrorCode.characteristicDoesNotSupportNotify,
+            message: 'Notify not supported',
+          );
+        await expectLater(
+          service.subscribeNotifications('aa:bb', '180f', '2a19'),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.notSupported,
+              message: 'Notify not supported',
+            ),
+          ),
+        );
+
+        fakePlatform.setNotifiableError = UniversalBleException(
+          code: UniversalBleErrorCode.characteristicDoesNotSupportIndicate,
+          message: 'Indicate not supported',
+        );
+        await expectLater(
+          service.subscribeIndications('aa:bb', '180f', '2a19'),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.notSupported,
+              message: 'Indicate not supported',
+            ),
+          ),
+        );
+
+        fakePlatform.setNotifiableError = PlatformException(
+          code: 'characteristic_not_found',
+          message: 'Characteristic missing',
+        );
+        await expectLater(
+          service.unsubscribeCharacteristic('aa:bb', '180f', '2a19'),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.characteristicNotFound,
+              message: 'Characteristic missing',
+            ),
+          ),
+        );
+        fakePlatform.setNotifiableError = null;
+      });
+
+      test('maps GATT error codes and FormatException properly', () async {
+        final cases = <UniversalBleErrorCode, BleErrorCode>{
+          UniversalBleErrorCode.serviceNotFound: BleErrorCode.serviceNotFound,
+          UniversalBleErrorCode.characteristicNotFound:
+              BleErrorCode.characteristicNotFound,
+          UniversalBleErrorCode.notSupported: BleErrorCode.notSupported,
+          UniversalBleErrorCode.notImplemented: BleErrorCode.notSupported,
+          UniversalBleErrorCode.operationNotSupported:
+              BleErrorCode.notSupported,
+          UniversalBleErrorCode.characteristicDoesNotSupportRead:
+              BleErrorCode.notSupported,
+          UniversalBleErrorCode.characteristicDoesNotSupportWrite:
+              BleErrorCode.notSupported,
+          UniversalBleErrorCode
+                  .characteristicDoesNotSupportWriteWithoutResponse:
+              BleErrorCode.notSupported,
+          UniversalBleErrorCode.characteristicDoesNotSupportNotify:
+              BleErrorCode.notSupported,
+          UniversalBleErrorCode.characteristicDoesNotSupportIndicate:
+              BleErrorCode.notSupported,
+          UniversalBleErrorCode.readFailed: BleErrorCode.readFailed,
+          UniversalBleErrorCode.readNotPermitted: BleErrorCode.readFailed,
+          UniversalBleErrorCode.writeFailed: BleErrorCode.writeFailed,
+          UniversalBleErrorCode.writeNotPermitted: BleErrorCode.writeFailed,
+          UniversalBleErrorCode.writeRequestBusy: BleErrorCode.writeFailed,
+          UniversalBleErrorCode.illegalArgument: BleErrorCode.invalidArgument,
+          UniversalBleErrorCode.invalidServiceUuid:
+              BleErrorCode.invalidArgument,
+          UniversalBleErrorCode.invalidCharacteristicUuid:
+              BleErrorCode.invalidArgument,
+          UniversalBleErrorCode.invalidOffset: BleErrorCode.invalidArgument,
+          UniversalBleErrorCode.invalidAttributeLength:
+              BleErrorCode.invalidArgument,
+          UniversalBleErrorCode.invalidPdu: BleErrorCode.invalidArgument,
+          UniversalBleErrorCode.invalidHandle: BleErrorCode.invalidArgument,
+          UniversalBleErrorCode.invalidAction: BleErrorCode.invalidArgument,
+        };
+
+        for (final entry in cases.entries) {
+          fakePlatform.readValueError = UniversalBleException(
+            code: entry.key,
+            message: 'err-${entry.key.name}',
+          );
+
+          await expectLater(
+            service.readCharacteristic('aa:bb', '180f', '2a19'),
+            throwsA(
+              BleException(code: entry.value, message: 'err-${entry.key.name}'),
+            ),
+          );
+        }
+
+        fakePlatform.readValueError = PlatformException(
+          code: 'service_not_found',
+          message: 'Missing service',
+        );
+        await expectLater(
+          service.readCharacteristic('aa:bb', '180f', '2a19'),
+          throwsA(
+            const BleException(
+              code: BleErrorCode.serviceNotFound,
+              message: 'Missing service',
+            ),
+          ),
+        );
+
+        fakePlatform.readValueError = null;
+        await expectLater(
+          service.readCharacteristic('aa:bb', 'invalid-uuid', '2a19'),
+          throwsA(
+            isA<BleException>().having(
+              (e) => e.code,
+              'code',
+              BleErrorCode.invalidArgument,
+            ),
+          ),
+        );
+      });
+    });
   });
 }

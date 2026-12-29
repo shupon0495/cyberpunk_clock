@@ -21,8 +21,12 @@ lib/
 │   │   └── shared_preferences_provider.dart
 │   ├── ble/
 │   │   ├── di/
+│   │   │   ├── ble_service_provider.dart
+│   │   │   ├── ble_timeouts_provider.dart
 │   │   │   └── registered_devices_repository_provider.dart
 │   │   ├── state/
+│   │   │   ├── ble_availability_provider.dart
+│   │   │   ├── ble_controller_provider.dart
 │   │   │   └── registered_devices_provider.dart
 │   │   └── derived/
 │   │       └── connected_registered_device_provider.dart
@@ -43,6 +47,19 @@ lib/
 │
 └── models/
     ├── ble/
+    │   ├── ble_availability_state.dart
+    │   ├── ble_characteristic_property.dart
+    │   ├── ble_connection_event.dart
+    │   ├── ble_controller_state.dart
+    │   ├── ble_error_code.dart
+    │   ├── ble_exception.dart
+    │   ├── ble_gatt_characteristic.dart
+    │   ├── ble_gatt_service.dart
+    │   ├── ble_native_connection_state.dart
+    │   ├── ble_phase.dart
+    │   ├── ble_scanned_device.dart
+    │   ├── ble_timeouts.dart
+    │   ├── ble_transition.dart
     │   └── registered_device.dart
     └── theme/
         └── appearance.dart

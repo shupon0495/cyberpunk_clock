@@ -9,6 +9,8 @@ class BleTimeouts {
     this.connect = const Duration(seconds: 10),
     this.disconnect = const Duration(seconds: 5),
     this.statusCheck = const Duration(seconds: 3),
+    this.discoverServices = const Duration(seconds: 10),
+    this.gattOperation = const Duration(seconds: 5),
   });
 
   final Duration startScan;
@@ -17,6 +19,8 @@ class BleTimeouts {
   final Duration connect;
   final Duration disconnect;
   final Duration statusCheck;
+  final Duration discoverServices;
+  final Duration gattOperation;
 
   @override
   bool operator ==(Object other) {
@@ -27,7 +31,9 @@ class BleTimeouts {
         other.scanDuration == scanDuration &&
         other.connect == connect &&
         other.disconnect == disconnect &&
-        other.statusCheck == statusCheck;
+        other.statusCheck == statusCheck &&
+        other.discoverServices == discoverServices &&
+        other.gattOperation == gattOperation;
   }
 
   @override
@@ -38,5 +44,7 @@ class BleTimeouts {
     connect,
     disconnect,
     statusCheck,
+    discoverServices,
+    gattOperation,
   );
 }

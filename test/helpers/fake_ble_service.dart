@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
 import 'package:cyberpunk_clock/models/ble/ble_error_code.dart';
 import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
+import 'package:cyberpunk_clock/models/ble/ble_gatt_service.dart';
 import 'package:cyberpunk_clock/models/ble/ble_native_connection_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/services/ble_service.dart';
@@ -22,6 +24,8 @@ class FakeBleService implements BleService {
   final scanController = StreamController<BleScannedDevice>.broadcast();
   final Map<String, StreamController<BleConnectionEvent>>
   _connectionControllers = {};
+  final Map<String, StreamController<Uint8List>>
+  _characteristicValueControllers = {};
 
   final List<String> callLog = [];
 
@@ -58,6 +62,16 @@ class FakeBleService implements BleService {
   Object? stopScanError;
   Object? connectError;
   Object? disconnectError;
+  Object? discoverServicesError;
+  Object? readCharacteristicError;
+  Object? writeCharacteristicError;
+  Object? subscribeNotificationsError;
+  Object? subscribeIndicationsError;
+  Object? unsubscribeCharacteristicError;
+
+  List<BleGattService> discoveredServices = const [];
+  Uint8List readCharacteristicResult = Uint8List(0);
+  final List<Uint8List> writtenValues = [];
 
   Completer<void>? ensurePermissionsCompleter;
   Completer<void>? getAvailabilityStateCompleter;
@@ -267,6 +281,158 @@ class FakeBleService implements BleService {
     }, timeout: timeout);
   }
 
+  @override
+  Future<List<BleGattService>> discoverServices(
+    String deviceId, {
+    Duration? timeout,
+  }) {
+    callLog.add('discoverServices:$deviceId');
+    return _runWithTimeout(() async {
+      final error = discoverServicesError;
+      if (error != null) {
+        _throwObject(error);
+      }
+      return List<BleGattService>.unmodifiable(discoveredServices);
+    }, timeout: timeout);
+  }
+
+  @override
+  Future<Uint8List> readCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) {
+    callLog.add(
+      'readCharacteristic:$deviceId:$serviceUuid:$characteristicUuid',
+    );
+    return _runWithTimeout(() async {
+      final error = readCharacteristicError;
+      if (error != null) {
+        _throwObject(error);
+      }
+      return readCharacteristicResult;
+    }, timeout: timeout);
+  }
+
+  @override
+  Future<void> writeCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid,
+    Uint8List value, {
+    bool withoutResponse = false,
+    Duration? timeout,
+  }) async {
+    callLog.add(
+      'writeCharacteristic:$deviceId:$serviceUuid:$characteristicUuid:'
+      'withoutResponse=$withoutResponse',
+    );
+    await _runWithTimeout(() async {
+      final error = writeCharacteristicError;
+      if (error != null) {
+        _throwObject(error);
+      }
+      writtenValues.add(Uint8List.fromList(value));
+    }, timeout: timeout);
+  }
+
+  @override
+  Future<void> subscribeNotifications(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) async {
+    callLog.add(
+      'subscribeNotifications:$deviceId:$serviceUuid:$characteristicUuid',
+    );
+    await _runWithTimeout(() async {
+      final error = subscribeNotificationsError;
+      if (error != null) {
+        _throwObject(error);
+      }
+    }, timeout: timeout);
+  }
+
+  @override
+  Future<void> subscribeIndications(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) async {
+    callLog.add(
+      'subscribeIndications:$deviceId:$serviceUuid:$characteristicUuid',
+    );
+    await _runWithTimeout(() async {
+      final error = subscribeIndicationsError;
+      if (error != null) {
+        _throwObject(error);
+      }
+    }, timeout: timeout);
+  }
+
+  @override
+  Future<void> unsubscribeCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) async {
+    callLog.add(
+      'unsubscribeCharacteristic:$deviceId:$serviceUuid:$characteristicUuid',
+    );
+    await _runWithTimeout(() async {
+      final error = unsubscribeCharacteristicError;
+      if (error != null) {
+        _throwObject(error);
+      }
+    }, timeout: timeout);
+  }
+
+  @override
+  Stream<Uint8List> characteristicValueStream(
+    String deviceId,
+    String characteristicUuid, {
+    String? serviceUuid,
+  }) {
+    final key = _characteristicKey(
+      deviceId,
+      characteristicUuid,
+      serviceUuid: serviceUuid,
+    );
+    return _characteristicValueControllers
+        .putIfAbsent(key, StreamController<Uint8List>.broadcast)
+        .stream;
+  }
+
+  void emitCharacteristicValue(
+    String deviceId,
+    String characteristicUuid,
+    Uint8List value, {
+    String? serviceUuid,
+  }) {
+    final key = _characteristicKey(
+      deviceId,
+      characteristicUuid,
+      serviceUuid: serviceUuid,
+    );
+    _characteristicValueControllers
+        .putIfAbsent(key, StreamController<Uint8List>.broadcast)
+        .add(value);
+  }
+
+  String _characteristicKey(
+    String deviceId,
+    String characteristicUuid, {
+    String? serviceUuid,
+  }) {
+    return '${deviceId.toLowerCase()}|'
+        '${serviceUuid?.toLowerCase() ?? ''}|'
+        '${characteristicUuid.toLowerCase()}';
+  }
+
   void emitAvailability(BleAvailabilityState state) {
     availabilityController.add(state);
   }
@@ -307,6 +473,10 @@ class FakeBleService implements BleService {
       await controller.close();
     }
     _connectionControllers.clear();
+    for (final controller in _characteristicValueControllers.values) {
+      await controller.close();
+    }
+    _characteristicValueControllers.clear();
   }
 
   Future<T> _runWithTimeout<T>(

@@ -7,5 +7,11 @@ enum BleErrorCode {
   deviceDisconnected,
   scanFailed,
   operationCancelled,
+  serviceNotFound,
+  characteristicNotFound,
+  notSupported,
+  readFailed,
+  writeFailed,
+  invalidArgument,
   unknown,
 }

@@ -20,10 +20,13 @@ lib/
 ├── models/
 │   └── ble/
 │       ├── ble_availability_state.dart      # Bluetooth有効状態のenum
+│       ├── ble_characteristic_property.dart # GATT Characteristicプロパティenum
 │       ├── ble_connection_event.dart        # 接続変化イベントモデル（errorCode: BleErrorCode?）
 │       ├── ble_controller_state.dart        # 単一状態機械の統合状態モデル
 │       ├── ble_error_code.dart              # アプリ独自エラーコードenum
 │       ├── ble_exception.dart               # BLE例外モデル（code: BleErrorCode）
+│       ├── ble_gatt_characteristic.dart     # GATT Characteristic独自モデル
+│       ├── ble_gatt_service.dart            # GATT Service独自モデル
 │       ├── ble_native_connection_state.dart # 実機接続状態enum
 │       ├── ble_phase.dart                   # 状態機械のフェーズenum
 │       ├── ble_scanned_device.dart          # スキャン検出機器モデル
@@ -49,11 +52,14 @@ lib/
 UI・Provider が `universal_ble` や `PlatformException` に依存しないよう、すべてイミュータブルな独自型として定義しています。
 
 ### 主な型
-- `BleErrorCode`: `permissionDenied` / `bluetoothUnavailable` / `connectionTimeout` / `operationTimeout` / `connectionFailed` / `deviceDisconnected` / `scanFailed` / `operationCancelled` / `unknown`
+- `BleErrorCode`: `permissionDenied` / `bluetoothUnavailable` / `connectionTimeout` / `operationTimeout` / `connectionFailed` / `deviceDisconnected` / `scanFailed` / `operationCancelled` / `serviceNotFound` / `characteristicNotFound` / `notSupported` / `readFailed` / `writeFailed` / `invalidArgument` / `unknown`
 - `BleException`: `code: BleErrorCode`, `message: String`（`displayMessage` は `message.isNotEmpty ? message : code.name`）
 - `BleConnectionEvent`: `deviceId: String`, `isConnected: bool`, `errorMessage: String?`, `errorCode: BleErrorCode?`
 - `BleNativeConnectionState`: `connected` / `disconnected` / `connecting` / `disconnecting`
 - `BleAvailabilityState`: `unknown` / `resetting` / `unsupported` / `unauthorized` / `poweredOff` / `poweredOn`
+- `BleCharacteristicProperty`: `broadcast` / `read` / `writeWithoutResponse` / `write` / `notify` / `indicate` / `authenticatedSignedWrites` / `extendedProperties`
+- `BleGattCharacteristic`: `uuid: String`（小文字正規化）, `properties: List<BleCharacteristicProperty>`（不変リスト）
+- `BleGattService`: `uuid: String`（小文字正規化）, `characteristics: List<BleGattCharacteristic>`（不変リスト）
 - `BlePhase`: `idle` / `startingScan` / `scanning` / `stoppingScan` / `connecting` / `connected` / `disconnecting` / `recoveryRequired`
 - `BleTimeouts`（初期仮値・実機評価前）:
   - `startScan`: 5s（`startScan` API 応答待ちタイムアウト）
@@ -62,6 +68,16 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
   - `connect`: 10s
   - `disconnect`: 5s
   - `statusCheck`: 3s
+  - `discoverServices`: 10s
+  - `gattOperation`: 5s（Read / Write / Subscribe / Unsubscribe 共通）
+
+### `BleErrorCode` の設計方針と将来拡張メモ
+- **設計方針**: `universal_ble` 側の `UniversalBleErrorCode`（62 種）を、アプリ層・UI 層が判断に使う粒度へ集約した独自 enum `BleErrorCode`（15 種）にマッピングし、デバッグ用の詳細文言は `BleException.message` に保持する。
+- **将来さらに細かく分割・拡張する場合の検討ポイント**:
+  - **一時的なビジー系**（`writeRequestBusy` / `operationInProgress`）：連続書き込み時の自動リトライが必要になった場合に分離を検討。
+  - **通信失敗と属性・権限不可の区別**（`readFailed` / `writeFailed` と `readNotPermitted` / `writeNotPermitted`）：リトライ可否をコード上で自動判別したい場合に分離を検討。
+  - **ペアリング・認証・暗号化系**（`insufficientAuthentication` / `insufficientEncryption` / `authenticationFailure` 等）：ペアリング必須の時計設定 Characteristic を扱う場合に、専用コード追加または `permissionDenied` へのマッピングを検討。
+  - **元 `message` が空の `unknown` エラー**：ログで元コードを追いやすくしたい場合は、空メッセージ時に元の `UniversalBleErrorCode` 名を補完する対応を検討。
 
 ### `BleControllerState`
 | フィールド / ゲッター | 型 | 説明 |
@@ -119,6 +135,13 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 | `stopScan({timeout})` | スキャン停止（超過時は `operationTimeout`） |
 | `connect(deviceId, {timeout})` | 接続（超過時は `connectionTimeout`） |
 | `disconnect(deviceId, {timeout})` | 切断（超過時は `operationTimeout`） |
+| `discoverServices(deviceId, {timeout})` | 接続済み機器の GATT Service / Characteristic 一覧を取得（超過時は `operationTimeout`） |
+| `readCharacteristic(deviceId, serviceUuid, characteristicUuid, {timeout})` | Characteristic 値の Read（`Future<Uint8List>`、超過時は `operationTimeout`） |
+| `writeCharacteristic(deviceId, serviceUuid, characteristicUuid, value, {withoutResponse, timeout})` | Characteristic 値の Write（Response あり/なし切替対応、超過時は `operationTimeout`） |
+| `subscribeNotifications(deviceId, serviceUuid, characteristicUuid, {timeout})` | Notify の購読開始（超過時は `operationTimeout`） |
+| `subscribeIndications(deviceId, serviceUuid, characteristicUuid, {timeout})` | Indicate の購読開始（超過時は `operationTimeout`） |
+| `unsubscribeCharacteristic(deviceId, serviceUuid, characteristicUuid, {timeout})` | Notify / Indicate の購読解除（超過時は `operationTimeout`） |
+| `characteristicValueStream(deviceId, characteristicUuid, {serviceUuid})` | Notify / Indicate で届く値変化ストリーム（`Stream<Uint8List>`、`BleException` 変換済み） |
 
 ### `universal_ble` 3.5.1 の挙動上の注意点
 - `UniversalBle.startScan` / `stopScan` / `isScanning` / `getBluetoothAvailabilityState` は `timeout` 引数を持たないため、`BleService` 側で `.timeout(timeout)` を適用して `BleErrorCode.operationTimeout` へ変換しています。
@@ -185,11 +208,11 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 
 ---
 
-## 5. GATT 通信基盤・Bluetooth SIG 標準プロファイル設計（次期実装予定）
+## 5. GATT 通信基盤・Bluetooth SIG 標準プロファイル設計
 
-時計本体とのデータ送受信および将来のカスタム Characteristic 追加に備え、`universal_ble` と密結合にならない汎用 GATT 通信基盤を先に整備し、その上に Bluetooth SIG 標準プロファイル（Battery Service / Device Information Service）の基本的な読み出し構成を載せる。
+時計本体とのデータ送受信および将来のカスタム Characteristic 追加に備え、`universal_ble` と密結合にならない汎用 GATT 通信基盤（Step 1・実装済み）の上に、Bluetooth SIG 標準プロファイル（Battery Service / Device Information Service）の基本的な読み出し構成（Step 2・次期実装予定）を載せる。
 
-### 5.1 汎用 GATT 通信基盤（Step 1）
+### 5.1 汎用 GATT 通信基盤（Step 1・実装済み）
 
 #### 依存境界の維持
 - `universal_ble` 側の GATT 型（`BleService`, `BleCharacteristic`, `CharacteristicProperty`, `UniversalBleErrorCode`）はすべて `lib/services/ble_service.dart` 内に閉じ込める。
@@ -268,7 +291,6 @@ dart run build_runner build --delete-conflicting-outputs
 
 ## 7. 次 Issue 以降へ送る事項
 
-- Step 1：汎用 GATT 通信基盤（`BleService` の Discover / Read / Write / Notify / Indicate ラッパーと独自モデル・単体テスト）
 - Step 2：Bluetooth SIG 標準プロファイル（Battery Service / Device Information Service の UUID 定義・デコーダ・Provider・単体テスト）
 - 時計固有のカスタム BLE プロトコル・Characteristic 定義と時計本体設定 Provider
 - UI 実装・画面連携（`devices_page.dart` の接続、ボタン無効化 UI、権限設定誘導、手動復旧 UI、画面離脱時のスキャン停止フック）
