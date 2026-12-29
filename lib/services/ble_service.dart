@@ -1,13 +1,16 @@
 import 'dart:async';
 
 import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
+import 'package:cyberpunk_clock/models/ble/ble_characteristic_property.dart';
 import 'package:cyberpunk_clock/models/ble/ble_connection_event.dart';
 import 'package:cyberpunk_clock/models/ble/ble_error_code.dart';
 import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
+import 'package:cyberpunk_clock/models/ble/ble_gatt_characteristic.dart';
+import 'package:cyberpunk_clock/models/ble/ble_gatt_service.dart';
 import 'package:cyberpunk_clock/models/ble/ble_native_connection_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:flutter/services.dart';
-import 'package:universal_ble/universal_ble.dart';
+import 'package:universal_ble/universal_ble.dart' hide BleService;
 
 class BleService {
   const new();
@@ -98,6 +101,130 @@ class BleService {
   Future<void> disconnect(String deviceId, {Duration? timeout}) =>
       _guard(() => UniversalBle.disconnect(deviceId), timeout: timeout);
 
+  Future<List<BleGattService>> discoverServices(
+    String deviceId, {
+    Duration? timeout,
+  }) => _guard(() async {
+    final services = await UniversalBle.discoverServices(
+      deviceId,
+      timeout: timeout,
+    );
+    return List<BleGattService>.unmodifiable(
+      services.map(
+        (service) => BleGattService(
+          uuid: service.uuid,
+          characteristics: service.characteristics
+              .map(
+                (characteristic) => BleGattCharacteristic(
+                  uuid: characteristic.uuid,
+                  properties: characteristic.properties
+                      .map(_toCharacteristicProperty)
+                      .toList(),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+  }, timeout: timeout);
+
+  Future<Uint8List> readCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) => _guard(
+    () => UniversalBle.read(
+      deviceId,
+      serviceUuid,
+      characteristicUuid,
+      timeout: timeout,
+    ),
+    timeout: timeout,
+  );
+
+  Future<void> writeCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid,
+    Uint8List value, {
+    bool withoutResponse = false,
+    Duration? timeout,
+  }) => _guard(
+    () => UniversalBle.write(
+      deviceId,
+      serviceUuid,
+      characteristicUuid,
+      value,
+      withoutResponse: withoutResponse,
+      timeout: timeout,
+    ),
+    timeout: timeout,
+  );
+
+  Future<void> subscribeNotifications(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) => _guard(
+    () => UniversalBle.subscribeNotifications(
+      deviceId,
+      serviceUuid,
+      characteristicUuid,
+      timeout: timeout,
+    ),
+    timeout: timeout,
+  );
+
+  Future<void> subscribeIndications(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) => _guard(
+    () => UniversalBle.subscribeIndications(
+      deviceId,
+      serviceUuid,
+      characteristicUuid,
+      timeout: timeout,
+    ),
+    timeout: timeout,
+  );
+
+  Future<void> unsubscribeCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String characteristicUuid, {
+    Duration? timeout,
+  }) => _guard(
+    () => UniversalBle.unsubscribe(
+      deviceId,
+      serviceUuid,
+      characteristicUuid,
+      timeout: timeout,
+    ),
+    timeout: timeout,
+  );
+
+  Stream<Uint8List> characteristicValueStream(
+    String deviceId,
+    String characteristicUuid, {
+    String? serviceUuid,
+  }) {
+    try {
+      return _guardStream(
+        UniversalBle.characteristicValueStream(
+          deviceId,
+          characteristicUuid,
+          serviceId: serviceUuid,
+        ),
+      );
+    } on Object catch (error, stackTrace) {
+      return Stream<Uint8List>.error(_toBleException(error), stackTrace);
+    }
+  }
+
   // Future型に対してtimeout設定を包んで渡し、かつBLEライブラリからのerrorを独自変数にして返すためのヘルパー関数
   Future<T> _guard<T>(
     Future<T> Function() action, {
@@ -140,6 +267,12 @@ class BleService {
         message: error.message ?? 'BLE operation timed out.',
       );
     }
+    if (error is FormatException) {
+      return BleException(
+        code: BleErrorCode.invalidArgument,
+        message: error.message,
+      );
+    }
     if (error is UniversalBleException) {
       return BleException(
         code: _mapErrorCode(error.code),
@@ -165,8 +298,8 @@ class BleService {
         BleErrorCode.permissionDenied,
       UniversalBleErrorCode.bluetoothNotAvailable ||
       UniversalBleErrorCode.bluetoothNotEnabled ||
-      UniversalBleErrorCode.webBluetoothGloballyDisabled ||
-      UniversalBleErrorCode.notSupported => BleErrorCode.bluetoothUnavailable,
+      UniversalBleErrorCode.webBluetoothGloballyDisabled =>
+        BleErrorCode.bluetoothUnavailable,
       UniversalBleErrorCode.connectionTimeout => BleErrorCode.connectionTimeout,
       UniversalBleErrorCode.operationTimeout ||
       UniversalBleErrorCode.pairingTimeout => BleErrorCode.operationTimeout,
@@ -183,7 +316,50 @@ class BleService {
       UniversalBleErrorCode.stoppingScanInProgress => BleErrorCode.scanFailed,
       UniversalBleErrorCode.operationCancelled ||
       UniversalBleErrorCode.pairingCancelled => BleErrorCode.operationCancelled,
+      UniversalBleErrorCode.serviceNotFound => BleErrorCode.serviceNotFound,
+      UniversalBleErrorCode.characteristicNotFound =>
+        BleErrorCode.characteristicNotFound,
+      UniversalBleErrorCode.notSupported ||
+      UniversalBleErrorCode.notImplemented ||
+      UniversalBleErrorCode.operationNotSupported ||
+      UniversalBleErrorCode.characteristicDoesNotSupportRead ||
+      UniversalBleErrorCode.characteristicDoesNotSupportWrite ||
+      UniversalBleErrorCode.characteristicDoesNotSupportWriteWithoutResponse ||
+      UniversalBleErrorCode.characteristicDoesNotSupportNotify ||
+      UniversalBleErrorCode.characteristicDoesNotSupportIndicate =>
+        BleErrorCode.notSupported,
+      UniversalBleErrorCode.readFailed ||
+      UniversalBleErrorCode.readNotPermitted => BleErrorCode.readFailed,
+      UniversalBleErrorCode.writeFailed ||
+      UniversalBleErrorCode.writeNotPermitted ||
+      UniversalBleErrorCode.writeRequestBusy => BleErrorCode.writeFailed,
+      UniversalBleErrorCode.illegalArgument ||
+      UniversalBleErrorCode.invalidServiceUuid ||
+      UniversalBleErrorCode.invalidCharacteristicUuid ||
+      UniversalBleErrorCode.invalidOffset ||
+      UniversalBleErrorCode.invalidAttributeLength ||
+      UniversalBleErrorCode.invalidPdu ||
+      UniversalBleErrorCode.invalidHandle ||
+      UniversalBleErrorCode.invalidAction => BleErrorCode.invalidArgument,
       _ => BleErrorCode.unknown,
+    };
+  }
+
+  BleCharacteristicProperty _toCharacteristicProperty(
+    CharacteristicProperty property,
+  ) {
+    return switch (property) {
+      CharacteristicProperty.broadcast => BleCharacteristicProperty.broadcast,
+      CharacteristicProperty.read => BleCharacteristicProperty.read,
+      CharacteristicProperty.writeWithoutResponse =>
+        BleCharacteristicProperty.writeWithoutResponse,
+      CharacteristicProperty.write => BleCharacteristicProperty.write,
+      CharacteristicProperty.notify => BleCharacteristicProperty.notify,
+      CharacteristicProperty.indicate => BleCharacteristicProperty.indicate,
+      CharacteristicProperty.authenticatedSignedWrites =>
+        BleCharacteristicProperty.authenticatedSignedWrites,
+      CharacteristicProperty.extendedProperties =>
+        BleCharacteristicProperty.extendedProperties,
     };
   }
 
