@@ -1,4 +1,4 @@
-# KEIKO アプリ仕様書(2026-12-26)
+# KEIKO アプリ仕様書(2026-12-30)
 ## 1. 概要
 BLE通信を利用し、時計本体の状態確認・設定変更・接続機器の管理を行うアプリケーション。
 ## 2. 使用技術
@@ -39,7 +39,7 @@ Riverpodを利用し、アプリ内の状態を一元管理する。同一の情
 | 登録済み機器一覧（`registeredDevicesControllerProvider`） | AsyncNotifierProvider | `true` | あり |
 | BLE操作・スキャン・接続・復旧状態（`BleController`） | NotifierProvider（単一状態機械） | `true` | なし |
 | Bluetooth有効状態（`bleAvailabilityProvider`） | StreamProvider | `true` | なし |
-| 現在の接続先の登録情報（`connectedRegisteredDeviceProvider`） | Provider（派生状態） | — | なし |
+| 現在の接続先の登録情報（`connectedRegisteredDeviceProvider`） | Provider（派生状態） | `false` | なし |
 | バッテリー残量（`bleBatteryLevelProvider`） | StreamProvider | `false` | なし |
 | デバイス情報（`bleDeviceInfoProvider`） | FutureProvider | `false` | なし |
 | 時計本体の設定 | AsyncNotifierProvider | — | なし |
@@ -82,8 +82,9 @@ lib/
 - 時計固有のカスタム BLE 通信プロトコル・Characteristic の定義（Bluetooth SIG 標準の Battery / Device Information および汎用 GATT 基盤の設計は [ble_architecture.md](ble_architecture.md) を参照）
 - デバイスの識別方法・再接続方法（OSごとのDevice ID形式やBLE挙動の差異を含む）
 - 権限取得中の画面離脱・アプリバックグラウンド遷移
-- 登録済みデバイスの永続化・再接続フロー
+- 登録済みデバイスの再接続フロー
 - iOS / Android / Windows実機でのタイムアウト値チューニング
 - 時計本体の設定項目
+- 壁紙設定の実装方針（ファイルアクセス・画像データの保存方法を含む）
 - 各画面の詳細仕様
-- テスト・CIの方針（Windows PCでの実機BLEテストを含む）
+- 実機BLEテストの方針（iOS / Android / Windows PC での検証を含む）

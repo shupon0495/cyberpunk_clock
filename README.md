@@ -2,7 +2,7 @@
 
 KEIKOは、Bluetooth Low Energy（BLE）を使って時計本体の状態を確認し、設定や接続機器を管理するためのFlutterアプリです。
 
-現在は起動処理とルーティングの基盤を実装しています。起動すると、保存済みの外観設定を読み込み、画面中央に「KEIKO」と表示します。
+現在は起動処理・ルーティングの基盤に加え、BLE通信基盤（単一状態機械・汎用GATT通信・Battery / Device Information 標準プロファイル）、登録済み機器および外観設定の永続化までを実装しています。起動すると保存済みの外観設定を読み込み、`/device` 画面（プレースホルダー）を表示します。
 
 ## 実装予定の機能
 
@@ -14,7 +14,7 @@ KEIKOは、Bluetooth Low Energy（BLE）を使って時計本体の状態を確�
 
 ### 時計本体の管理
 
-- 接続状態とバッテリー残量の確認
+- 接続状態・バッテリー残量・デバイス情報の確認
 - 時計本体の設定の取得・変更
 
 ### アプリ設定
@@ -119,6 +119,7 @@ flowchart TD
 
 | 操作 | コマンド |
 | --- | --- |
+| コード生成 | `dart run build_runner build --delete-conflicting-outputs` |
 | コードの整形 | `dart format lib test` |
 | 静的解析 | `flutter analyze` |
 | テスト | `flutter test` |

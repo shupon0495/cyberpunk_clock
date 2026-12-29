@@ -15,45 +15,23 @@
 
 これらすべてを `test/architecture/ble_dependency_test.dart` で自動検証しています。
 
+各ディレクトリの配下ファイル一覧およびファイル単位の役割は [directory_architecture.md](directory_architecture.md) を参照してください。
+
 ```text
 lib/
 ├── models/
-│   └── ble/
-│       ├── ble_availability_state.dart      # Bluetooth有効状態のenum
-│       ├── ble_characteristic_property.dart # GATT Characteristicプロパティenum
-│       ├── ble_connection_event.dart        # 接続変化イベントモデル（errorCode: BleErrorCode?）
-│       ├── ble_controller_state.dart        # 単一状態機械の統合状態モデル
-│       ├── ble_device_info.dart             # DISデバイス情報モデル・Battery/UTF-8デコーダ純粋関数
-│       ├── ble_error_code.dart              # アプリ独自エラーコードenum
-│       ├── ble_exception.dart               # BLE例外モデル（code: BleErrorCode）
-│       ├── ble_gatt_characteristic.dart     # GATT Characteristic独自モデル
-│       ├── ble_gatt_service.dart            # GATT Service独自モデル
-│       ├── ble_native_connection_state.dart # 実機接続状態enum
-│       ├── ble_phase.dart                   # 状態機械のフェーズenum
-│       ├── ble_scanned_device.dart          # スキャン検出機器モデル
-│       ├── ble_standard_uuids.dart          # Bluetooth SIG標準UUID定数・正規化/一致判定
-│       ├── ble_timeouts.dart                # タイムアウト設定モデル
-│       ├── ble_transition.dart              # 状態遷移表・ガード判定の純粋関数
-│       └── registered_device.dart           # 登録済み機器モデル
-├── services/
-│   └── ble_service.dart                     # universal_ble ラッパー（唯一の依存箇所）
+│   └── ble/          # BLE関連の独自モデル・enum・状態遷移表・標準UUID/デコーダ
+├── repositories/
+│   └── ble/          # 登録済み機器の永続化（SharedPreferences）
+├── services/         # universal_ble ラッパー（唯一の依存箇所）
 └── providers/
     └── ble/
-        ├── di/                              # DI用 Provider
-        │   ├── ble_service_provider.dart
-        │   ├── ble_timeouts_provider.dart
-        │   └── registered_devices_repository_provider.dart
-        ├── state/                           # 状態を持つ Provider（Notifier / Stream / Future）
-        │   ├── core/                        # BLE通信基盤
-        │   │   ├── ble_availability_provider.dart
-        │   │   └── ble_controller_provider.dart
-        │   ├── gatt/                        # GATT関連 Provider
-        │   │   ├── ble_battery_level_provider.dart
-        │   │   └── ble_device_info_provider.dart
-        │   └── registry/                    # BLE機器の永続登録
-        │       └── registered_devices_provider.dart
-        └── derived/                         # 複数 Provider を結合する派生 Provider
-            └── connected_registered_device_provider.dart
+        ├── di/       # DI用 Provider
+        ├── state/    # 状態を持つ Provider（Notifier / Stream / Future）
+        │   ├── core/     # BLE通信基盤
+        │   ├── gatt/     # GATT関連 Provider
+        │   └── registry/ # BLE機器の永続登録
+        └── derived/  # 複数 Provider を結合する派生 Provider
 ```
 
 ---
@@ -167,10 +145,13 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 | --- | --- | --- | --- |
 | `bleServiceProvider` | `di/ble_service_provider.dart` | `true` | `BleService` 注入（テスト差し替え口） |
 | `bleTimeoutsProvider` | `di/ble_timeouts_provider.dart` | `true` | `BleTimeouts` 注入（テスト時に短時間へ差し替え可能） |
+| `registeredDevicesRepositoryProvider` | `di/registered_devices_repository_provider.dart` | `true` | `RegisteredDevicesRepository` 注入（テスト差し替え口） |
 | `bleControllerProvider` | `state/core/ble_controller_provider.dart` | `true` | 単一状態機械 `BleController`（スキャン・接続・切断・復旧を一元管理） |
 | `bleAvailabilityProvider` | `state/core/ble_availability_provider.dart` | `true` | `BleAvailabilityState` の初回取得（`statusCheck` タイムアウト付き）と継続監視（`AsyncError` 時は `ref.invalidate` で再取得） |
 | `bleBatteryLevelProvider` | `state/gatt/ble_battery_level_provider.dart` | `false` | Battery Service (`180F` / `2A19`) の初回 Read および Notify / Indicate 購読 |
 | `bleDeviceInfoProvider` | `state/gatt/ble_device_info_provider.dart` | `false` | Device Information Service (`180A`) の標準 Characteristic 読み出し |
+| `registeredDevicesControllerProvider` | `state/registry/registered_devices_provider.dart` | `true` | 登録済み機器一覧の読み込み・登録・名前変更・削除と永続化 |
+| `connectedRegisteredDeviceProvider` | `derived/connected_registered_device_provider.dart` | `false` | 現在の接続先 ID と登録済み機器一覧から接続中の登録情報を導出 |
 
 ### `BleController` の設計要点
 - **同期受付・ロック**: 全ユーザー操作メソッドは最初の `await` より前に `evaluateBleTransition` を呼び、許可時のみ同期的に遷移中フェーズへ更新する。拒否 / noOp 時は `state.error` を上書きせず即結果を返す。
@@ -293,7 +274,7 @@ UI・Provider が `universal_ble` や `PlatformException` に依存しないよ�
 #### CCCD 購読の所有権管理と解除クリーンアップ（`keepAlive` 保管庫）
 - `bleBatteryLevelProvider`（`keepAlive: false`）は UI の画面遷移や `ref.invalidate` によって破棄・再生成されるため、CCCD 変更・復元（`subscribe` / `unsubscribe`）の責任を UI ライフサイクルから分離し、`ProviderContainer` ごとに生存する `keepAlive` 相当の内部保管庫（`_batterySubscriptionRegistryProvider`）を `lib/providers/ble/state/gatt/ble_battery_level_provider.dart` に設けています。
 - 保管庫は正規化した `(deviceId, serviceUuid, characteristicUuid)` キー単位で「アクティブな世代所有権トークン」と「進行中の `unsubscribe`（`Future`）」を管理し、旧世代の遅延 `subscribe` 完了による新世代購読の上書き解除を防ぎつつ、先行する `unsubscribe` の完了を待ってから新世代の `subscribe` を実行します。
-- 今後、Notify / Indicate 等で CCCD を書き換える他サービスが増えた場合も、同様にサービスごとに独立した `keepAlive` 管理 Provider を用意する方針とします。
+- 現時点ではサービスごとに独立した `keepAlive` 管理 Provider（保管庫）を用意しているが、今後 Notify / Indicate 等で CCCD を書き換える他サービスが増えた段階で、後片付け・所有権管理を担う `keepAlive` Provider の共通化（切り出し）を検討する。
 
 #### 並行 GATT 読み出しに関する前提と制約
 - 現状は GATT 操作の直列化キューや `discoverServices` 結果の共有キャッシュを持たないため、同一画面等で複数の GATT Provider（例：`bleBatteryLevelProvider` と `bleDeviceInfoProvider`）を同時に購読した場合、OS / 端末（特に Android の `BluetoothGatt`）によっては片方がビジー／失敗して値を受け取れないことがある。
@@ -314,9 +295,10 @@ dart run build_runner build --delete-conflicting-outputs
 ## 7. 次 Issue 以降へ送る事項
 
 - 時計固有のカスタム BLE プロトコル・Characteristic 定義と時計本体設定 Provider
+- `keepAlive: false` な GATT Provider 群の CCCD 購読クリーンアップ用 `keepAlive` 保管庫の共通化検討（Notify / Indicate を扱う他サービス追加時）
 - 複数 GATT Provider 同時購読時の対策検討（実機検証、特に Android の `BluetoothGatt` でビジー／失敗が確認された場合の `discoverServices` 結果共有・GATT 操作直列化キューの導入）
-- UI 実装・画面連携（`devices_page.dart` の接続、ボタン無効化 UI、権限設定誘導、手動復旧 UI、画面離脱時のスキャン停止フック）
+- UI 実装・画面連携（`devices_page.dart` の接続、登録済み機器の登録・編集・削除 UI、バッテリー残量・デバイス情報表示 UI、ボタン無効化 UI、権限設定誘導、手動復旧 UI、`bleAvailabilityProvider` の再取得（`ref.invalidate`）導線、画面離脱時のスキャン停止フック）
 - スキャン自動停止時の UI 通知（SnackBar 等で「タイムアウトで自動停止した」ことを手動停止と区別して表示したい場合、`BleControllerState` に `lastScanStopReason` のような停止理由フィールドや通知種別を追加する。なお、正常な最大スキャン時間到達とネイティブ API のタイムアウト障害が混ざらないよう、`BleErrorCode` の拡張または `lastScanStopReason` の追加を検討）
 - 権限取得中の画面離脱・アプリバックグラウンド遷移
-- 登録済みデバイスの永続化・再接続フロー
+- 登録済みデバイスの再接続フロー
 - iOS / Android / Windows 実機でのタイムアウト値チューニング
