@@ -65,6 +65,8 @@ void main() {
       final darkTheme = appearance.theme(Brightness.dark);
       expect(darkTheme.brightness, Brightness.dark);
       expect(darkTheme.textTheme.bodyMedium?.fontFamily, 'Space Mono');
+      expect(darkTheme.splashFactory, NoSplash.splashFactory);
+      expect(darkTheme.splashColor, Colors.transparent);
     });
   });
 

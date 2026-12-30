@@ -18,9 +18,6 @@
 | **設定**（Settings） | `/settings` | KEIKO アプリ自身 | 外観設定（テーマモード・アクセントカラー・フォント・壁紙）、アプリ情報、ライセンスへの導線 |
 | **ライセンス**（Licenses） | `/settings/licenses`（または `showLicensePage`） | アプリの OSS 情報 | 使用パッケージのライセンス一覧表示 |
 
-> [!NOTE]
-> 既存の [app_router.dart](../lib/router/app_router.dart) では `/device` となっているが、画面責務およびディレクトリ名（`pages/devices/`）に揃えて `/devices` への統一を推奨する（移行時は `/` のリダイレクト先も `/devices` に合わせる）。
-
 ---
 
 ## 2. ルーティング・ナビゲーション設計
@@ -172,8 +169,10 @@ KEIKO アプリ自身の外観設定とアプリ情報を管理する画面。BL
 
 - **Bluetooth 無効時（`bleAvailabilityProvider` が `poweredOn` 以外）**
   - 画面上部に常設の警告バナーを表示（例：「Bluetooth がオフになっています。設定から有効にしてください」）。
+  - 初回取得タイムアウト等で `bleAvailabilityProvider` が `AsyncError` になった場合も警告バナーを表示し、「再確認」ボタン（`ref.invalidate(bleAvailabilityProvider)`）から再取得・再購読できる導線を提供する。
 - **操作結果エラー（`BleControllerState.error` / `BleErrorCode`）**
-  - 一時的な操作失敗（タイムアウト、接続失敗、スキャン失敗など）は **Snackbar** または対象画面内のエラーカードでユーザー向けメッセージに変換して表示する（生の例外文字列をそのまま出さない）。
+  - 一時的な操作失敗（タイムアウト、接続失敗、スキャン失敗、切断失敗など）は **Snackbar** または対象画面内のエラーカードでユーザー向けメッセージに変換して表示する（生の例外文字列をそのまま出さない）。
+  - 切断失敗時などは `BlePhase.connected` に復帰した状態で `BleControllerState.error` が記録されるため、`connected` 中であってもエラーを隠さず表示する。
   - `BleErrorCode` → ユーザー向け日本語メッセージへの変換関数は `widgets/` または専用のプレゼンテーションヘルパーに集約する。
 - **永続化エラー（`AppearanceUpdateResult.failure` / `RegisteredDeviceUpdateResult.failure`）**
   - 操作元の画面で Snackbar を表示して失敗を通知する。
@@ -183,6 +182,7 @@ KEIKO アプリ自身の外観設定とアプリ情報を管理する画面。BL
 ## 5. デザイン・テーマ・レスポンシブ方針
 
 - **テーマ基盤**: `Appearance.theme(Brightness)` が生成する Material 3 の `ThemeData`（`ColorScheme.fromSeed` + `fontFamily`）を前提とし、ハードコードされた色ではなく `Theme.of(context).colorScheme` を基本として使用する。
+- **タップフィードバック**: ボタン・リスト等のタップ時に広がるリップルアニメーションは使用しない（`ThemeData` で `splashFactory: NoSplash.splashFactory`・`splashColor: Colors.transparent` を設定）。
 - **マルチプラットフォーム対応（モバイル / Windows デスクトップ）**:
   - Windows でのウィンドウ幅拡大時に UI が間延びしないよう、リストや設定フォームは中央寄せ＋最大幅（例：`maxWidth: 640〜720`）の制約を設ける。
   - ホバー・クリック操作とタッチ操作のどちらでも押しやすいタップ領域を確保する。
@@ -222,3 +222,5 @@ lib/
 - 壁紙設定の UI フロー（画像選択・プレビュー・削除）
 - 時計本体のカスタム BLE 設定項目（時刻同期、輝度、表示モード等）の UI 構成
 - 登録済み機器の並び替え・お気に入り・自動再接続オプションの要否
+- バッテリー残量 `null` 時の表示表現の見直し（[ble_architecture.md](ble_architecture.md) の契約上、`bleBatteryLevelProvider` の `null` には「非対応」だけでなく「不正データ受信による購読継続中」も含まれるため、実機検証時に `--%` や「取得できません」等への表現調整を検討）
+- `BleStatusBanner` の「復旧」ボタン（`recover()`）実行中のローディング／非活性表示の追加（二重実行自体は `BleController` の `_isRecovering` 排他で安全に防止済み）

@@ -17,11 +17,20 @@ lib/
 │   ├── home/
 │   │   └── home_page.dart                   # ホーム画面
 │   ├── devices/
-│   │   └── devices_page.dart                # 機器管理画面
+│   │   ├── devices_page.dart                # 機器一覧画面
+│   │   └── device_scan_page.dart            # BLE機器検索画面
 │   └── settings/
 │       └── settings_page.dart               # 設定画面
 │
-├── widgets/                                 # 作成予定（再利用可能なUI部品）
+├── widgets/
+│   ├── ble/                                 # BLE 共通UI部品
+│   │   ├── ble_connection_badge.dart        # 接続状態バッジ
+│   │   ├── ble_error_messages.dart          # エラー・拒否理由の日本語メッセージ変換
+│   │   └── ble_status_banner.dart           # Bluetooth状態・復旧案内バナー
+│   └── common/                              # 画面横断の汎用UI部品
+│       ├── confirm_dialog.dart              # 確認ダイアログ
+│       ├── responsive_content.dart          # 最大幅制約・中央寄せコンテナ
+│       └── text_input_dialog.dart           # テキスト入力ダイアログ
 │
 ├── providers/
 │   ├── di/

@@ -112,6 +112,8 @@ class Appearance {
         brightness: brightness,
       ),
       fontFamily: font.family,
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
     );
   }
 
