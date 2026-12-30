@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_phase.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
+import 'package:cyberpunk_clock/models/ble/ble_transition.dart';
 import 'package:cyberpunk_clock/models/ble/registered_device.dart';
 import 'package:cyberpunk_clock/providers/ble/state/core/ble_availability_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/core/ble_controller_provider.dart';
@@ -23,6 +24,9 @@ class DeviceScanPage extends ConsumerStatefulWidget {
 
 class _DeviceScanPageState extends ConsumerState<DeviceScanPage> {
   late final BleController _bleController;
+  bool _isDisposed = false;
+  bool _navigatingToHome = false;
+  Completer<void>? _pendingTransitionCompleter;
 
   @override
   void initState() {
@@ -35,15 +39,60 @@ class _DeviceScanPageState extends ConsumerState<DeviceScanPage> {
       if (bleState.phase == BlePhase.idle &&
           (availability == null ||
               availability == BleAvailabilityState.poweredOn)) {
-        unawaited(_bleController.startScan());
+        unawaited(_startScan());
       }
     });
   }
 
   @override
   void dispose() {
-    unawaited(_bleController.stopScan());
+    _isDisposed = true;
+    final pending = _pendingTransitionCompleter;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete();
+    }
+    if (!_navigatingToHome) {
+      unawaited(_bleController.stopScan());
+    }
     super.dispose();
+  }
+
+  Future<BleActionDecision> _startScan() async {
+    final decision = await _bleController.startScan();
+    if (_isDisposed && !_navigatingToHome) {
+      unawaited(_bleController.stopScan());
+    }
+    return decision;
+  }
+
+  Future<void> _waitUntilScanTransitionEnds() async {
+    bool isScanTransitioning(BlePhase phase) =>
+        phase == BlePhase.stoppingScan || phase == BlePhase.startingScan;
+
+    if (!isScanTransitioning(ref.read(bleControllerProvider).phase)) {
+      return;
+    }
+
+    final completer = Completer<void>();
+    _pendingTransitionCompleter = completer;
+    final subscription = ref.listenManual(bleControllerProvider, (_, next) {
+      if (!isScanTransitioning(next.phase) && !completer.isCompleted) {
+        completer.complete();
+      }
+    });
+
+    try {
+      if (!isScanTransitioning(ref.read(bleControllerProvider).phase) &&
+          !completer.isCompleted) {
+        completer.complete();
+      }
+      await completer.future;
+    } finally {
+      subscription.close();
+      if (identical(_pendingTransitionCompleter, completer)) {
+        _pendingTransitionCompleter = null;
+      }
+    }
   }
 
   void _showSnackBar(String message) {
@@ -58,8 +107,8 @@ class _DeviceScanPageState extends ConsumerState<DeviceScanPage> {
     if (bleState.isScanning) {
       await _bleController.stopScan();
     } else {
-      final decision = await _bleController.startScan();
-      if (decision.isRejected && decision.rejectionReason != null) {
+      final decision = await _startScan();
+      if (mounted && decision.isRejected && decision.rejectionReason != null) {
         _showSnackBar(bleRejectionMessage(decision.rejectionReason!));
       }
     }
@@ -91,7 +140,29 @@ class _DeviceScanPageState extends ConsumerState<DeviceScanPage> {
       return;
     }
 
+    await _waitUntilScanTransitionEnds();
+    if (!mounted) return;
+
     final normalizedId = RegisteredDevice.normalizeDeviceId(device.deviceId);
+    final bleState = ref.read(bleControllerProvider);
+    final availability = ref.read(bleAvailabilityProvider).asData?.value;
+    final decision = evaluateBleTransition(
+      state: bleState,
+      action: BleUserAction.connect,
+      deviceId: normalizedId,
+      availability: availability,
+    );
+    if (decision.isRejected) {
+      final reason = decision.rejectionReason;
+      _showSnackBar(
+        reason != null
+            ? '機器を登録しました。${bleRejectionMessage(reason)}'
+            : '機器を登録しましたが、接続を開始できませんでした。',
+      );
+      return;
+    }
+
+    _navigatingToHome = true;
     unawaited(_bleController.connect(normalizedId));
     if (mounted) {
       context.go(

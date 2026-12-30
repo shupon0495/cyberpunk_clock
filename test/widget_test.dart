@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_characteristic_property.dart';
 import 'package:cyberpunk_clock/models/ble/ble_gatt_characteristic.dart';
 import 'package:cyberpunk_clock/models/ble/ble_gatt_service.dart';
+import 'package:cyberpunk_clock/models/ble/ble_phase.dart';
 import 'package:cyberpunk_clock/models/ble/ble_scanned_device.dart';
 import 'package:cyberpunk_clock/models/ble/ble_standard_uuids.dart';
 import 'package:cyberpunk_clock/pages/devices/device_scan_page.dart';
@@ -14,6 +16,7 @@ import 'package:cyberpunk_clock/pages/devices/devices_page.dart';
 import 'package:cyberpunk_clock/pages/home/home_page.dart';
 import 'package:cyberpunk_clock/pages/settings/settings_page.dart';
 import 'package:cyberpunk_clock/providers/ble/di/ble_service_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/core/ble_controller_provider.dart';
 import 'package:cyberpunk_clock/providers/di/shared_preferences_provider.dart';
 import 'package:cyberpunk_clock/providers/theme/state/theme_provider.dart';
 import 'package:cyberpunk_clock/repositories/ble/registered_devices_repository.dart';
@@ -256,4 +259,134 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'scan page stops scan once pending startup completes after dispose',
+    (tester) async {
+      final fakeBleService = await pumpApp(tester);
+      final startScanCompleter = Completer<void>();
+      fakeBleService.startScanCompleter = startScanCompleter;
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(AppShell)),
+      );
+
+      await tester.tap(find.text('機器を追加'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(DeviceScanPage), findsOneWidget);
+      expect(
+        container.read(bleControllerProvider).phase,
+        BlePhase.startingScan,
+      );
+
+      // Leave scan page while scan startup is still pending.
+      await tester.tap(find.byTooltip('戻る'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DevicesPage), findsOneWidget);
+      expect(fakeBleService.stopScanCallCount, 0);
+
+      // Complete startup; scan page should stop the scan that just started.
+      startScanCompleter.complete();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakeBleService.stopScanCallCount, 1);
+      expect(container.read(bleControllerProvider).phase, BlePhase.idle);
+    },
+  );
+
+  testWidgets(
+    'scan page waits for stoppingScan before connecting after registration',
+    (tester) async {
+      final fakeBleService = await pumpApp(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(AppShell)),
+      );
+
+      await tester.tap(find.text('機器を追加'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      fakeBleService.emitScanDevice(
+        const BleScannedDevice(
+          deviceId: 'aa:bb:cc:dd:ee:99',
+          name: 'KEIKO Delayed',
+          rssi: -60,
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('KEIKO Delayed'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('機器を登録'), findsOneWidget);
+
+      // Enter stoppingScan while the registration dialog is open.
+      final stopScanCompleter = Completer<void>();
+      fakeBleService.stopScanCompleter = stopScanCompleter;
+      unawaited(container.read(bleControllerProvider.notifier).stopScan());
+      await tester.pump();
+      expect(
+        container.read(bleControllerProvider).phase,
+        BlePhase.stoppingScan,
+      );
+
+      await tester.tap(find.text('登録して接続'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Still on scan page until stopScan finishes.
+      expect(find.byType(DeviceScanPage), findsOneWidget);
+
+      stopScanCompleter.complete();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.text('KEIKO Delayed'), findsOneWidget);
+      expect(container.read(bleControllerProvider).phase, BlePhase.connected);
+    },
+  );
+
+  testWidgets(
+    'scan page reports rejection and stays on page when connection is blocked',
+    (tester) async {
+      final fakeBleService = await pumpApp(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(AppShell)),
+      );
+
+      await tester.tap(find.text('機器を追加'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      fakeBleService.emitScanDevice(
+        const BleScannedDevice(
+          deviceId: 'aa:bb:cc:dd:ee:88',
+          name: 'KEIKO Blocked',
+          rssi: -65,
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('KEIKO Blocked'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Turn Bluetooth off while dialog is open.
+      fakeBleService.emitAvailability(BleAvailabilityState.poweredOff);
+      await tester.pump();
+
+      await tester.tap(find.text('登録して接続'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DeviceScanPage), findsOneWidget);
+      expect(find.byType(HomePage), findsNothing);
+      expect(find.textContaining('機器を登録しました。'), findsOneWidget);
+      expect(container.read(bleControllerProvider).phase, BlePhase.idle);
+    },
+  );
 }
