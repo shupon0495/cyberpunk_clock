@@ -6,6 +6,8 @@ import 'package:cyberpunk_clock/app.dart';
 import 'package:cyberpunk_clock/layouts/app_shell.dart';
 import 'package:cyberpunk_clock/models/ble/ble_availability_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_characteristic_property.dart';
+import 'package:cyberpunk_clock/models/ble/ble_error_code.dart';
+import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/models/ble/ble_gatt_characteristic.dart';
 import 'package:cyberpunk_clock/models/ble/ble_gatt_service.dart';
 import 'package:cyberpunk_clock/models/ble/ble_phase.dart';
@@ -426,4 +428,96 @@ void main() {
     expect(container.read(bleControllerProvider).phase, BlePhase.connected);
     expect(find.byType(SnackBar), findsOneWidget);
   });
+
+  testWidgets(
+    'home page displays disconnection error while remaining connected',
+    (tester) async {
+      final fakeBleService = await pumpApp(
+        tester,
+        initialValues: {
+          RegisteredDevicesRepository.storageKey: jsonEncode([
+            {'deviceId': 'aa:bb:cc:dd:ee:01', 'name': 'Desk Clock'},
+          ]),
+        },
+      );
+
+      await tester.tap(find.text('Desk Clock'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HomePage), findsOneWidget);
+
+      fakeBleService.disconnectLeavesConnected = true;
+
+      await tester.tap(find.text('切断'));
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+
+      expect(find.text('接続中'), findsOneWidget);
+      expect(find.text('BLE 通信で予期しないエラーが発生しました。'), findsAtLeastNWidgets(1));
+    },
+  );
+
+  testWidgets('availability error shows retry banner and recovers on tap', (
+    tester,
+  ) async {
+    final fakeBleService = FakeBleService()
+      ..getAvailabilityStateError = const BleException(
+        code: BleErrorCode.operationTimeout,
+        message: 'timeout',
+      );
+    addTearDown(fakeBleService.dispose);
+
+    SharedPreferences.setMockInitialValues(const {});
+    final preferences = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bleServiceProvider.overrideWithValue(fakeBleService),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+        ],
+        child: const App(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('再確認'), findsOneWidget);
+
+    fakeBleService.getAvailabilityStateError = null;
+    await tester.tap(find.text('再確認'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('再確認'), findsNothing);
+  });
+
+  testWidgets(
+    'home page reports rejection when reconnecting while another device '
+    'is connected',
+    (tester) async {
+      await pumpApp(
+        tester,
+        initialValues: {
+          RegisteredDevicesRepository.storageKey: jsonEncode([
+            {'deviceId': 'aa:bb:cc:dd:ee:01', 'name': 'Clock A'},
+            {'deviceId': 'aa:bb:cc:dd:ee:02', 'name': 'Clock B'},
+          ]),
+        },
+      );
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(AppShell)),
+      );
+      await container
+          .read(bleControllerProvider.notifier)
+          .connect('aa:bb:cc:dd:ee:02');
+      container
+          .read(appRouterProvider)
+          .go('/home?deviceId=aa%3Abb%3Acc%3Add%3Aee%3A01');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('再接続'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('別の機器に接続中です。先に切断してから切り替えてください。'), findsOneWidget);
+    },
+  );
 }

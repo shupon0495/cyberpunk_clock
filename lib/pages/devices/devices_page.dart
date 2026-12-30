@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:cyberpunk_clock/models/ble/ble_controller_state.dart';
 import 'package:cyberpunk_clock/models/ble/ble_phase.dart';
+import 'package:cyberpunk_clock/models/ble/ble_transition.dart';
 import 'package:cyberpunk_clock/models/ble/registered_device.dart';
+import 'package:cyberpunk_clock/providers/ble/state/core/ble_availability_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/core/ble_controller_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/registry/registered_devices_provider.dart';
 import 'package:cyberpunk_clock/widgets/ble/ble_connection_badge.dart';
@@ -142,6 +144,19 @@ class DevicesPage extends ConsumerWidget {
       if (!disconnected || !context.mounted) return;
     }
 
+    final latestBleState = ref.read(bleControllerProvider);
+    final availability = ref.read(bleAvailabilityProvider).asData?.value;
+    final decision = evaluateBleTransition(
+      state: latestBleState,
+      action: BleUserAction.connect,
+      deviceId: device.deviceId,
+      availability: availability,
+    );
+    if (decision.isRejected && decision.rejectionReason != null) {
+      _showSnackBar(context, bleRejectionMessage(decision.rejectionReason!));
+      return;
+    }
+
     unawaited(
       ref.read(bleControllerProvider.notifier).connect(device.deviceId),
     );
@@ -173,12 +188,7 @@ class DevicesPage extends ConsumerWidget {
   }
 
   Future<void> _onDisconnectDevice(BuildContext context, WidgetRef ref) async {
-    await ref.read(bleControllerProvider.notifier).disconnect();
-    if (!context.mounted) return;
-    final error = ref.read(bleControllerProvider).error;
-    if (error != null) {
-      _showSnackBar(context, bleErrorMessage(error));
-    }
+    await _disconnectOrNotify(context, ref);
   }
 
   Future<void> _onRemoveDevice(

@@ -28,6 +28,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   ];
 
   final TextEditingController _hexController = TextEditingController();
+  bool _hexInitialized = false;
   String? _hexError;
 
   @override
@@ -112,7 +113,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final appearance = appearanceAsync.asData?.value ?? const Appearance();
     final colorScheme = Theme.of(context).colorScheme;
 
-    if (_hexController.text.isEmpty) {
+    if (!_hexInitialized && appearanceAsync.hasValue) {
+      _hexInitialized = true;
       _hexController.text = appearance.hexColor;
     }
 

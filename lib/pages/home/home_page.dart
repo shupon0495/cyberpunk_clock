@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:cyberpunk_clock/models/ble/ble_device_info.dart';
 import 'package:cyberpunk_clock/models/ble/ble_exception.dart';
 import 'package:cyberpunk_clock/models/ble/ble_phase.dart';
+import 'package:cyberpunk_clock/models/ble/ble_transition.dart';
 import 'package:cyberpunk_clock/models/ble/registered_device.dart';
 import 'package:cyberpunk_clock/providers/ble/derived/connected_registered_device_provider.dart';
+import 'package:cyberpunk_clock/providers/ble/state/core/ble_availability_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/core/ble_controller_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/gatt/ble_battery_level_provider.dart';
 import 'package:cyberpunk_clock/providers/ble/state/gatt/ble_device_info_provider.dart';
@@ -22,7 +24,7 @@ class HomePage extends ConsumerWidget {
   final String? initialDeviceId;
 
   String? _resolveTargetDeviceId(String? bleDeviceId) {
-    final raw = bleDeviceId ?? initialDeviceId;
+    final raw = initialDeviceId ?? bleDeviceId;
     if (raw == null) return null;
     final normalized = RegisteredDevice.normalizeDeviceId(raw);
     return normalized.isEmpty ? null : normalized;
@@ -51,6 +53,47 @@ class HomePage extends ConsumerWidget {
     };
   }
 
+  void _showSnackBar(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _onDisconnect(BuildContext context, WidgetRef ref) async {
+    final decision = await ref
+        .read(bleControllerProvider.notifier)
+        .disconnect();
+    if (!context.mounted) return;
+    if (decision.isRejected && decision.rejectionReason != null) {
+      _showSnackBar(context, bleRejectionMessage(decision.rejectionReason!));
+      return;
+    }
+    final afterState = ref.read(bleControllerProvider);
+    if (afterState.phase != BlePhase.idle && afterState.error != null) {
+      _showSnackBar(context, bleErrorMessage(afterState.error!));
+    }
+  }
+
+  Future<void> _onReconnect(
+    BuildContext context,
+    WidgetRef ref,
+    String targetDeviceId,
+  ) async {
+    final bleState = ref.read(bleControllerProvider);
+    final availability = ref.read(bleAvailabilityProvider).asData?.value;
+    final decision = evaluateBleTransition(
+      state: bleState,
+      action: BleUserAction.connect,
+      deviceId: targetDeviceId,
+      availability: availability,
+    );
+    if (decision.isRejected && decision.rejectionReason != null) {
+      _showSnackBar(context, bleRejectionMessage(decision.rejectionReason!));
+      return;
+    }
+    await ref.read(bleControllerProvider.notifier).connect(targetDeviceId);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bleState = ref.watch(bleControllerProvider);
@@ -60,10 +103,6 @@ class HomePage extends ConsumerWidget {
         const [];
 
     final targetDeviceId = _resolveTargetDeviceId(bleState.deviceId);
-    final registered =
-        connectedRegistered ??
-        _findRegisteredDevice(registeredDevices, targetDeviceId);
-
     final activeBleId = bleState.deviceId == null
         ? null
         : RegisteredDevice.normalizeDeviceId(bleState.deviceId!);
@@ -74,6 +113,10 @@ class HomePage extends ConsumerWidget {
         isTargetActive && bleState.phase == BlePhase.connecting;
     final isDisconnecting =
         isTargetActive && bleState.phase == BlePhase.disconnecting;
+
+    final registered =
+        (isConnected ? connectedRegistered : null) ??
+        _findRegisteredDevice(registeredDevices, targetDeviceId);
 
     final deviceName = registered?.name ?? targetDeviceId ?? '機器未選択';
     final colorScheme = Theme.of(context).colorScheme;
@@ -160,11 +203,7 @@ class HomePage extends ConsumerWidget {
                       if (isConnected)
                         OutlinedButton.icon(
                           onPressed: () {
-                            unawaited(
-                              ref
-                                  .read(bleControllerProvider.notifier)
-                                  .disconnect(),
-                            );
+                            unawaited(_onDisconnect(context, ref));
                           },
                           icon: const Icon(Icons.link_off),
                           label: const Text('切断'),
@@ -181,9 +220,7 @@ class HomePage extends ConsumerWidget {
                               ? null
                               : () {
                                   unawaited(
-                                    ref
-                                        .read(bleControllerProvider.notifier)
-                                        .connect(targetDeviceId),
+                                    _onReconnect(context, ref, targetDeviceId),
                                   );
                                 },
                           icon: const Icon(Icons.bluetooth_connected),
@@ -195,7 +232,7 @@ class HomePage extends ConsumerWidget {
               ),
             ),
           ),
-          if (!isConnected && bleState.error != null) ...[
+          if (bleState.error != null) ...[
             const SizedBox(height: 12),
             Card(
               color: colorScheme.errorContainer,

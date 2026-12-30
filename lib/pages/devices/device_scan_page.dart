@@ -105,7 +105,10 @@ class _DeviceScanPageState extends ConsumerState<DeviceScanPage> {
   Future<void> _onToggleScan() async {
     final bleState = ref.read(bleControllerProvider);
     if (bleState.isScanning) {
-      await _bleController.stopScan();
+      final decision = await _bleController.stopScan();
+      if (mounted && decision.isRejected && decision.rejectionReason != null) {
+        _showSnackBar(bleRejectionMessage(decision.rejectionReason!));
+      }
     } else {
       final decision = await _startScan();
       if (mounted && decision.isRejected && decision.rejectionReason != null) {
