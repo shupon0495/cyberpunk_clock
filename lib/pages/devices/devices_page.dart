@@ -48,6 +48,31 @@ class DevicesPage extends ConsumerWidget {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<bool> _disconnectOrNotify(
+    BuildContext context,
+    WidgetRef ref, {
+    String fallbackMessage = '切断が完了しませんでした。',
+  }) async {
+    final decision = await ref
+        .read(bleControllerProvider.notifier)
+        .disconnect();
+    if (!context.mounted) return false;
+    if (decision.isRejected && decision.rejectionReason != null) {
+      _showSnackBar(context, bleRejectionMessage(decision.rejectionReason!));
+      return false;
+    }
+    final afterState = ref.read(bleControllerProvider);
+    if (afterState.phase != BlePhase.idle) {
+      final error = afterState.error;
+      _showSnackBar(
+        context,
+        error != null ? bleErrorMessage(error) : fallbackMessage,
+      );
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _onAddDevicePressed(BuildContext context, WidgetRef ref) async {
     final bleState = ref.read(bleControllerProvider);
     if (bleState.needsRecovery) {
@@ -66,17 +91,8 @@ class DevicesPage extends ConsumerWidget {
         confirmLabel: '切断して検索',
       );
       if (!confirmed || !context.mounted) return;
-      await ref.read(bleControllerProvider.notifier).disconnect();
-      if (!context.mounted) return;
-      final afterState = ref.read(bleControllerProvider);
-      if (afterState.phase != BlePhase.idle) {
-        final error = afterState.error;
-        _showSnackBar(
-          context,
-          error != null ? bleErrorMessage(error) : '切断が完了しませんでした。',
-        );
-        return;
-      }
+      final disconnected = await _disconnectOrNotify(context, ref);
+      if (!disconnected || !context.mounted) return;
     }
     if (context.mounted) {
       unawaited(context.push('/devices/scan'));
@@ -118,17 +134,12 @@ class DevicesPage extends ConsumerWidget {
         confirmLabel: '切り替える',
       );
       if (!confirmed || !context.mounted) return;
-      await ref.read(bleControllerProvider.notifier).disconnect();
-      if (!context.mounted) return;
-      final afterState = ref.read(bleControllerProvider);
-      if (afterState.phase != BlePhase.idle) {
-        final error = afterState.error;
-        _showSnackBar(
-          context,
-          error != null ? bleErrorMessage(error) : '現在の機器の切断に失敗しました。',
-        );
-        return;
-      }
+      final disconnected = await _disconnectOrNotify(
+        context,
+        ref,
+        fallbackMessage: '現在の機器の切断に失敗しました。',
+      );
+      if (!disconnected || !context.mounted) return;
     }
 
     unawaited(
@@ -188,9 +199,23 @@ class DevicesPage extends ConsumerWidget {
     final currentId = bleState.deviceId == null
         ? null
         : RegisteredDevice.normalizeDeviceId(bleState.deviceId!);
-    if (bleState.isConnected && currentId == device.deviceId) {
-      await ref.read(bleControllerProvider.notifier).disconnect();
-      if (!context.mounted) return;
+    if (currentId == device.deviceId) {
+      if (bleState.needsRecovery) {
+        _showSnackBar(context, 'BLE の状態復旧が必要です。上部バナーから復旧を実行してください。');
+        return;
+      }
+      if (bleState.isBusy) {
+        _showSnackBar(context, '別の BLE 処理を実行中です。完了までお待ちください。');
+        return;
+      }
+      if (bleState.isConnected) {
+        final disconnected = await _disconnectOrNotify(
+          context,
+          ref,
+          fallbackMessage: '切断に失敗したため、登録を解除できませんでした。',
+        );
+        if (!disconnected || !context.mounted) return;
+      }
     }
 
     final result = await ref

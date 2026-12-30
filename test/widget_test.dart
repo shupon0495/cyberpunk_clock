@@ -389,4 +389,41 @@ void main() {
       expect(container.read(bleControllerProvider).phase, BlePhase.idle);
     },
   );
+
+  testWidgets('removing connected device aborts when disconnection fails', (
+    tester,
+  ) async {
+    final fakeBleService = await pumpApp(
+      tester,
+      initialValues: {
+        RegisteredDevicesRepository.storageKey: jsonEncode([
+          {'deviceId': 'aa:bb:cc:dd:ee:01', 'name': 'Desk Clock'},
+        ]),
+      },
+    );
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AppShell)),
+    );
+    await container
+        .read(bleControllerProvider.notifier)
+        .connect('aa:bb:cc:dd:ee:01');
+    await tester.pumpAndSettle();
+    expect(container.read(bleControllerProvider).phase, BlePhase.connected);
+
+    fakeBleService.disconnectLeavesConnected = true;
+
+    await tester.tap(find.byTooltip('メニュー'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('登録を解除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('削除'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Desk Clock'), findsOneWidget);
+    expect(container.read(bleControllerProvider).phase, BlePhase.connected);
+    expect(find.byType(SnackBar), findsOneWidget);
+  });
 }
