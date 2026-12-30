@@ -183,6 +183,7 @@ KEIKO アプリ自身の外観設定とアプリ情報を管理する画面。BL
 ## 5. デザイン・テーマ・レスポンシブ方針
 
 - **テーマ基盤**: `Appearance.theme(Brightness)` が生成する Material 3 の `ThemeData`（`ColorScheme.fromSeed` + `fontFamily`）を前提とし、ハードコードされた色ではなく `Theme.of(context).colorScheme` を基本として使用する。
+- **タップフィードバック**: ボタン・リスト等のタップ時に広がるリップルアニメーションは使用しない（`ThemeData` で `splashFactory: NoSplash.splashFactory`・`splashColor: Colors.transparent` を設定）。
 - **マルチプラットフォーム対応（モバイル / Windows デスクトップ）**:
   - Windows でのウィンドウ幅拡大時に UI が間延びしないよう、リストや設定フォームは中央寄せ＋最大幅（例：`maxWidth: 640〜720`）の制約を設ける。
   - ホバー・クリック操作とタッチ操作のどちらでも押しやすいタップ領域を確保する。
