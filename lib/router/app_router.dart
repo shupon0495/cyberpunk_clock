@@ -10,7 +10,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     routes: [
       GoRoute(path: '/', redirect: (_, _) => '/devices'),
-      GoRoute(path: '/device', redirect: (_, _) => '/devices'),
       ShellRoute(
         builder: (context, state, child) =>
             AppShell(location: state.uri.path, child: child),

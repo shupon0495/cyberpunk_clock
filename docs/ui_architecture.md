@@ -18,9 +18,6 @@
 | **設定**（Settings） | `/settings` | KEIKO アプリ自身 | 外観設定（テーマモード・アクセントカラー・フォント・壁紙）、アプリ情報、ライセンスへの導線 |
 | **ライセンス**（Licenses） | `/settings/licenses`（または `showLicensePage`） | アプリの OSS 情報 | 使用パッケージのライセンス一覧表示 |
 
-> [!NOTE]
-> 既存の [app_router.dart](../lib/router/app_router.dart) では `/device` となっているが、画面責務およびディレクトリ名（`pages/devices/`）に揃えて `/devices` への統一を推奨する（移行時は `/` のリダイレクト先も `/devices` に合わせる）。
-
 ---
 
 ## 2. ルーティング・ナビゲーション設計

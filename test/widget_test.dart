@@ -135,7 +135,6 @@ void main() {
       (path: '/home', page: HomePage, title: 'KEIKO'),
       (path: '/settings', page: SettingsPage, title: '設定'),
       (path: '/devices', page: DevicesPage, title: 'KEIKO'),
-      (path: '/device', page: DevicesPage, title: 'KEIKO'),
     ];
 
     for (final testCase in cases) {
